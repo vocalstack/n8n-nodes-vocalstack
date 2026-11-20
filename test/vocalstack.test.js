@@ -1,0 +1,317 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { NodeApiError } = require('n8n-workflow');
+
+const { VocalStack } = require('../dist/nodes/VocalStack/VocalStack.node.js');
+const { VocalStackApi } = require('../dist/credentials/VocalStackApi.credentials.js');
+const { BASE, executeContext } = require('./helpers');
+
+const node = new VocalStack();
+const run = (ctx) => node.execute.call(ctx);
+
+const job = (state, extra = {}) => ({
+	transcriptionId: 't1',
+	state,
+	progress: { pct: state === 'done' ? 100 : 40, processedS: 10, segmentsDone: 3 },
+	attempts: 1,
+	createdAt: '2026-11-20T10:00:00Z',
+	hasAudio: state === 'done',
+	source: { kind: 'link', name: 'example.com/a.mp3', durationS: 120 },
+	...extra,
+});
+
+const transcription = (state, extra = {}) => ({
+	id: 't1',
+	name: 'Interview',
+	kind: 'transcription',
+	state: 'idle',
+	lifecycle: 'active',
+	createdAt: '2026-11-20T10:00:00Z',
+	spokenLanguage: 'en',
+	settings: { speakerLabels: 'auto' },
+	job: job(state, state === 'done' ? { finishedAt: '2026-11-20T10:02:00Z' } : {}),
+	...extra,
+});
+
+const snapshot = {
+	transcriptionId: 't1',
+	state: 'finalized',
+	lastSeq: 3,
+	speakerLabels: 'auto',
+	speakers: [
+		{ speaker: 0, number: 1, name: 'Ana' },
+		{ speaker: 1, number: 2, name: '' },
+	],
+	segments: [
+		{ start: 0.5, end: 3, speaker: 0, text: ' Hello there. ', language: 'en', words: [{ text: 'Hello', start: 0.5, end: 1 }] },
+		{ start: 65, end: 70, speaker: 1, text: 'Hi Ana.', language: 'en', words: [] },
+	],
+	sentences: [
+		{ sentenceId: 10, start: 0.5, end: 3, speaker: 0, text: 'Hello there.', language: 'en', status: 'final', translations: { fr: 'Bonjour.' } },
+		{ sentenceId: 11, start: 65, end: 70, speaker: 1, text: 'Hi Ana.', language: 'en', status: 'final', translations: {} },
+	],
+	spans: [],
+};
+
+test('credential sends a bearer key and tests GET /v1/me', () => {
+	const c = new VocalStackApi();
+	assert.equal(c.name, 'vocalStackApi');
+	assert.equal(c.authenticate.properties.headers.Authorization, '=Bearer {{$credentials.apiKey}}');
+	assert.equal(c.test.request.url, '/v1/me');
+	assert.equal(c.properties.find((p) => p.name === 'baseUrl').default, 'https://api.vocalstack.com');
+	assert.equal(c.properties.find((p) => p.name === 'apiKey').typeOptions.password, true);
+});
+
+test('create posts the link with its settings', async () => {
+	const { ctx, calls } = executeContext({
+		params: {
+			operation: 'create',
+			url: ' https://example.com/a.mp3 ',
+			createOptions: { name: 'Interview', spokenLanguage: 'en', speakerLabels: 'on', summary: true },
+		},
+		routes: { 'POST /v1/transcriptions': { status: 201, body: transcription('queued') } },
+	});
+	const [[out]] = await run(ctx);
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].credentialType, 'vocalStackApi');
+	assert.equal(calls[0].url, `${BASE}/v1/transcriptions`);
+	assert.deepEqual(calls[0].body, {
+		url: 'https://example.com/a.mp3',
+		name: 'Interview',
+		settings: { speakerLabels: 'on', spokenLanguage: 'en', summary: true, title: true },
+	});
+	assert.equal(out.json.id, 't1');
+	assert.equal(out.json.state, 'queued');
+	assert.equal(out.json.kind, 'file');
+	assert.deepEqual(out.pairedItem, { item: 0 });
+});
+
+test('create waits until the job is done', async () => {
+	let gets = 0;
+	const { ctx } = executeContext({
+		params: { operation: 'create', url: 'https://example.com/a.mp3', createOptions: { waitForCompletion: true, waitTimeout: 1 } },
+		routes: {
+			'POST /v1/transcriptions': { status: 201, body: transcription('transcribing') },
+			'GET /v1/transcriptions/t1': () => {
+				gets++;
+				return { body: transcription('done') };
+			},
+		},
+	});
+	const [[out]] = await run(ctx);
+	assert.equal(gets, 1);
+	assert.equal(out.json.state, 'done');
+	assert.equal(out.json.timedOut, false);
+	assert.equal(out.json.finishedAt, '2026-11-20T10:02:00Z');
+});
+
+test('create from file uploads multipart with options and the file bytes', async () => {
+	const bytes = Buffer.from('RIFF....WAVEfmt fake audio');
+	const { ctx, calls } = executeContext({
+		params: { operation: 'createFromFile', binaryPropertyName: 'data', createOptions: { summary: false } },
+		binary: { data: { data: bytes.toString('base64'), mimeType: 'audio/wav', fileName: 'meeting "1".wav' } },
+		routes: { 'POST /v1/transcriptions': { status: 201, body: JSON.stringify(transcription('queued')) } },
+	});
+	const [[out]] = await run(ctx);
+	const req = calls[0];
+	const type = req.headers['content-type'];
+	assert.match(type, /^multipart\/form-data; boundary=/);
+	const boundary = type.split('boundary=')[1];
+	const body = req.body.toString('latin1');
+	assert.ok(body.startsWith(`--${boundary}\r\nContent-Disposition: form-data; name="options"\r\n\r\n{"settings":{"speakerLabels":"auto"}}\r\n`));
+	assert.ok(body.includes('Content-Disposition: form-data; name="file"; filename="meeting %221%22.wav"\r\nContent-Type: audio/wav\r\n\r\nRIFF....WAVEfmt fake audio\r\n'));
+	assert.ok(body.endsWith(`--${boundary}--\r\n`));
+	assert.equal(req.json, undefined);
+	assert.equal(out.json.id, 't1');
+});
+
+test('get returns labelled text', async () => {
+	const { ctx } = executeContext({
+		params: { operation: 'get', transcriptionId: 't1', output: 'text', getOptions: {} },
+		routes: {
+			'GET /v1/transcriptions/t1': { body: transcription('done') },
+			'GET /v1/transcriptions/t1/transcript': { body: snapshot },
+		},
+	});
+	const [[out]] = await run(ctx);
+	assert.equal(out.json.text, '[00:00] Ana: Hello there.\n[01:05] Speaker 2: Hi Ana.');
+	assert.equal(out.json.segmentCount, 2);
+	assert.equal(out.json.partial, undefined);
+});
+
+test('get returns segments with words', async () => {
+	const { ctx } = executeContext({
+		params: { operation: 'get', transcriptionId: 't1', output: 'segments', getOptions: { includeWords: true } },
+		routes: {
+			'GET /v1/transcriptions/t1': { body: transcription('done') },
+			'GET /v1/transcriptions/t1/transcript': { body: snapshot },
+		},
+	});
+	const [[out]] = await run(ctx);
+	assert.deepEqual(out.json.segments[0], {
+		start: 0.5,
+		end: 3,
+		text: 'Hello there.',
+		speaker: 0,
+		speakerNumber: 1,
+		speakerName: 'Ana',
+		language: 'en',
+		words: [{ text: 'Hello', start: 0.5, end: 1 }],
+	});
+});
+
+test('get translates the sentences that are not translated yet', async () => {
+	const { ctx, calls } = executeContext({
+		params: { operation: 'get', transcriptionId: 't1', output: 'text', getOptions: { lang: 'FR' } },
+		routes: {
+			'GET /v1/transcriptions/t1': { body: transcription('done') },
+			'GET /v1/transcriptions/t1/transcript': { body: snapshot },
+			'GET /v1/transcriptions/t1/translation': { body: { lang: 'fr', translations: { 11: 'Salut Ana.' } } },
+		},
+	});
+	const [[out]] = await run(ctx);
+	const tr = calls.find((c) => c.url.endsWith('/translation'));
+	assert.deepEqual(tr.qs, { lang: 'fr', sentences: '11' });
+	assert.equal(out.json.text, '[00:00] Ana: Bonjour.\n[01:05] Speaker 2: Salut Ana.');
+	assert.equal(out.json.translated, true);
+	assert.equal(out.json.lang, 'fr');
+});
+
+test('get refuses to translate a running transcription', async () => {
+	const { ctx } = executeContext({
+		params: { operation: 'get', transcriptionId: 't1', output: 'text', getOptions: { lang: 'fr' } },
+		routes: { 'GET /v1/transcriptions/t1': { body: transcription('transcribing') } },
+	});
+	await assert.rejects(run(ctx), /it can be translated once it is done/);
+});
+
+test('get summary writes one when asked and none exists', async () => {
+	const { ctx, calls } = executeContext({
+		params: { operation: 'getSummary', transcriptionId: 't1', summaryOptions: { writeIfMissing: true } },
+		routes: {
+			'GET /v1/transcriptions/t1': { body: transcription('done', { durationS: 120 }) },
+			'GET /v1/transcriptions/t1/summary': { body: { state: 'not_requested' } },
+			'POST /v1/transcriptions/t1/summarize': { body: { state: 'ready', title: 'A chat', summary: 'Two people greet.' } },
+		},
+	});
+	const [[out]] = await run(ctx);
+	assert.equal(calls.length, 3);
+	assert.deepEqual(out.json, { id: 't1', name: 'Interview', state: 'ready', title: 'A chat', summary: 'Two people greet.' });
+});
+
+test('export returns the file as binary with its name and type', async () => {
+	const pdf = Buffer.from('%PDF-1.7 fake');
+	const { ctx, calls } = executeContext({
+		params: { operation: 'export', transcriptionId: 't1', format: 'pdf', binaryPropertyName: 'file', exportOptions: { lang: 'de', summary: true, speakerLabels: '' } },
+		routes: {
+			'GET /v1/transcriptions/t1/export': {
+				headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': "attachment; filename=\"x.pdf\"; filename*=UTF-8''Interview%20(Deutsch).pdf" },
+				body: pdf,
+			},
+		},
+	});
+	const [[out]] = await run(ctx);
+	assert.equal(calls[0].encoding, 'arraybuffer');
+	assert.deepEqual(calls[0].qs, { format: 'pdf', lang: 'de', summary: true });
+	assert.equal(out.json.fileName, 'Interview (Deutsch).pdf');
+	assert.equal(out.json.mimeType, 'application/pdf');
+	assert.equal(Buffer.from(out.binary.file.data, 'base64').toString(), '%PDF-1.7 fake');
+});
+
+test('export falls back to the format mime type', async () => {
+	const { ctx } = executeContext({
+		params: { operation: 'export', transcriptionId: 't1', format: 'srt', binaryPropertyName: 'data', exportOptions: {} },
+		routes: { 'GET /v1/transcriptions/t1/export': { headers: {}, body: new TextEncoder().encode('1\n00:00:00,500 --> 00:00:03,000\nHello\n').buffer } },
+	});
+	const [[out]] = await run(ctx);
+	assert.equal(out.json.fileName, 'transcript.srt');
+	assert.equal(out.json.mimeType, 'application/x-subrip');
+	assert.match(Buffer.from(out.binary.data.data, 'base64').toString(), /Hello/);
+});
+
+test('get many follows cursors until the limit', async () => {
+	const page = (ids, nextCursor) => ({ transcriptions: ids.map((id) => ({ ...transcription('done'), id })), nextCursor });
+	const { ctx, calls } = executeContext({
+		params: { operation: 'getAll', returnAll: false, limit: 3, simplify: true, filters: { lifecycle: 'all', createdAfter: '2026-11-01T00:00:00.000Z' } },
+		routes: {
+			'GET /v1/transcriptions': (req) => (req.qs.cursor ? { body: page(['c', 'd'], 'n2') } : { body: page(['a', 'b'], 'n1') }),
+		},
+	});
+	const [out] = await run(ctx);
+	assert.deepEqual(out.map((o) => o.json.id), ['a', 'b', 'c']);
+	assert.equal(calls.length, 2);
+	assert.deepEqual(calls[0].qs, { lifecycle: 'all', createdAfter: '2026-11-01T00:00:00.000Z', limit: 3 });
+	assert.equal(calls[1].qs.cursor, 'n1');
+	assert.equal(calls[1].qs.limit, 1);
+});
+
+test('search returns one item per hit', async () => {
+	const { ctx, calls } = executeContext({
+		params: { operation: 'search', query: 'budget', limit: 5, searchOptions: { transcriptionId: 't1' } },
+		routes: {
+			'GET /v1/search': {
+				body: { query: 'budget', queryEn: 'budget', hits: [{ transcriptionId: 't1', linkName: 'Interview', sentenceId: 4, mediaStart: 12.5, speaker: 0, text: 'The budget is set.', score: 0.9, live: false }] },
+			},
+		},
+	});
+	const [out] = await run(ctx);
+	assert.deepEqual(calls[0].qs, { q: 'budget', limit: 5, transcription: 't1' });
+	assert.equal(out.length, 1);
+	assert.equal(out[0].json.transcriptionName, 'Interview');
+	assert.equal(out[0].json.text, 'The budget is set.');
+});
+
+test('update renames and delete archives', async () => {
+	const { ctx, calls } = executeContext({
+		params: [
+			{ operation: 'update', transcriptionId: 't1', name: ' New name ' },
+			{ operation: 'delete', transcriptionId: 't1' },
+		],
+		items: [{ json: {} }, { json: {} }],
+		routes: {
+			'PATCH /v1/transcriptions/t1': { body: transcription('done', { name: 'New name' }) },
+			'POST /v1/transcriptions/t1/archive': { body: transcription('done', { lifecycle: 'archived', archivedAt: '2026-11-20T11:00:00Z', purgeAfter: '2026-12-20T11:00:00Z' }) },
+		},
+	});
+	const [out] = await run(ctx);
+	assert.deepEqual(calls[0].body, { name: 'New name' });
+	assert.equal(out[0].json.name, 'New name');
+	assert.deepEqual(out[1].json, { id: 't1', name: 'Interview', deleted: true, deletedAt: '2026-11-20T11:00:00Z', restorableUntil: '2026-12-20T11:00:00Z' });
+});
+
+test('API errors surface the message from the response', async () => {
+	const { ctx } = executeContext({
+		params: { operation: 'get', transcriptionId: 'nope', output: 'none', getOptions: {} },
+		routes: {
+			'GET /v1/transcriptions/nope': { status: 404, body: { code: 'not_found', message: 'No transcription with that id.', data: {} } },
+		},
+	});
+	await assert.rejects(run(ctx), (e) => {
+		assert.ok(e instanceof NodeApiError);
+		assert.equal(e.message, 'No transcription with that id.');
+		assert.equal(e.httpCode, '404');
+		assert.match(e.description, /not_found/);
+		return true;
+	});
+});
+
+test('continue on fail turns an error into an item', async () => {
+	const { ctx } = executeContext({
+		params: { operation: 'get', transcriptionId: 'x', output: 'none', getOptions: {} },
+		routes: { 'GET /v1/transcriptions/x': { status: 402, body: Buffer.from(JSON.stringify({ code: 'insufficient_credit', message: 'Add credit to continue.' })) } },
+	});
+	ctx.continueOnFail = () => true;
+	const [[out]] = await run(ctx);
+	assert.equal(out.json.error, 'Add credit to continue.');
+});
+
+test('a validation error is a NodeOperationError', async () => {
+	const { ctx, calls } = executeContext({
+		params: { operation: 'search', query: 'a', limit: 5, searchOptions: {} },
+		routes: {},
+	});
+	await assert.rejects(run(ctx), /2 to 200 characters/);
+	assert.equal(calls.length, 0);
+});

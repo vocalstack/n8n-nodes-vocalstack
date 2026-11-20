@@ -1,0 +1,487 @@
+import type { INodeProperties } from 'n8n-workflow';
+
+const show = (operation: string[]) => ({ show: { resource: ['transcription'], operation } });
+
+export const transcriptionOperations: INodeProperties[] = [
+	{
+		displayName: 'Operation',
+		name: 'operation',
+		type: 'options',
+		noDataExpression: true,
+		displayOptions: { show: { resource: ['transcription'] } },
+		options: [
+			{
+				name: 'Create',
+				value: 'create',
+				description: 'Transcribe audio or video from a public link',
+				action: 'Create a transcription',
+			},
+			{
+				name: 'Create From File',
+				value: 'createFromFile',
+				description: 'Transcribe an audio or video file from binary data',
+				action: 'Create a transcription from a file',
+			},
+			{
+				name: 'Delete',
+				value: 'delete',
+				description: 'Move a transcription to the trash (purged after 30 days)',
+				action: 'Delete a transcription',
+			},
+			{
+				name: 'Export',
+				value: 'export',
+				description: 'Download the transcript as a file (SRT, VTT, TXT, Markdown, JSON, PDF or XLSX)',
+				action: 'Export a transcription',
+			},
+			{
+				name: 'Get',
+				value: 'get',
+				description: 'Get a transcription with its text or segments, optionally translated',
+				action: 'Get a transcription',
+			},
+			{
+				name: 'Get Many',
+				value: 'getAll',
+				description: 'List transcriptions, newest first',
+				action: 'Get many transcriptions',
+			},
+			{
+				name: 'Get Summary',
+				value: 'getSummary',
+				description: 'Get the AI title and summary of a transcription',
+				action: 'Get the summary of a transcription',
+			},
+			{
+				name: 'Search',
+				value: 'search',
+				description: 'Search the words of your transcripts',
+				action: 'Search transcriptions',
+			},
+			{
+				name: 'Update',
+				value: 'update',
+				description: 'Rename a transcription',
+				action: 'Update a transcription',
+			},
+		],
+		default: 'create',
+	},
+];
+
+const createOptions: INodeProperties[] = [
+	{
+		displayName: 'Name',
+		name: 'name',
+		type: 'string',
+		default: '',
+		description: 'Display name; the file name or the link when empty',
+	},
+	{
+		displayName: 'Speaker Labels',
+		name: 'speakerLabels',
+		type: 'options',
+		options: [
+			{ name: 'When Needed', value: 'auto', description: 'Label speakers once a second speaker is heard' },
+			{ name: 'On', value: 'on' },
+			{ name: 'Off', value: 'off' },
+		],
+		default: 'auto',
+		description: 'Whether each line names who said it',
+	},
+	{
+		displayName: 'Spoken Language Name or ID',
+		name: 'spokenLanguage',
+		type: 'options',
+		typeOptions: { loadOptionsMethod: 'getTranscriptionLanguages' },
+		default: '',
+		description:
+			'The language spoken in the recording; detected when empty. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+	},
+	{
+		displayName: 'Summary',
+		name: 'summary',
+		type: 'boolean',
+		default: false,
+		description: 'Whether to write an AI title and summary once the transcription is done (recordings of a minute or more)',
+	},
+	{
+		displayName: 'Wait for Completion',
+		name: 'waitForCompletion',
+		type: 'boolean',
+		default: false,
+		description: 'Whether to wait until the transcription is done before the node continues',
+	},
+	{
+		displayName: 'Wait Timeout (Seconds)',
+		name: 'waitTimeout',
+		type: 'number',
+		typeOptions: { minValue: 1 },
+		default: 900,
+		displayOptions: { show: { waitForCompletion: [true] } },
+		description:
+			'Longest time to wait; when it runs out the node returns the transcription as it stands with timedOut set to true',
+	},
+];
+
+const transcriptionId = (operation: string[]): INodeProperties => ({
+	displayName: 'Transcription ID',
+	name: 'transcriptionId',
+	type: 'string',
+	required: true,
+	default: '',
+	displayOptions: show(operation),
+	description: 'The ID of the transcription',
+});
+
+export const transcriptionFields: INodeProperties[] = [
+	{
+		displayName: 'URL',
+		name: 'url',
+		type: 'string',
+		required: true,
+		default: '',
+		placeholder: 'https://www.youtube.com/watch?v=...',
+		displayOptions: show(['create']),
+		description:
+			'A public link to the audio or video: a file URL, YouTube, Vimeo, SoundCloud, a podcast episode, an HLS or DASH stream, and more',
+	},
+	{
+		displayName: 'Input Binary Field',
+		name: 'binaryPropertyName',
+		type: 'string',
+		required: true,
+		default: 'data',
+		displayOptions: show(['createFromFile']),
+		hint: 'The name of the input binary field containing the file to transcribe',
+	},
+	{
+		displayName: 'Options',
+		name: 'createOptions',
+		type: 'collection',
+		placeholder: 'Add Option',
+		default: {},
+		displayOptions: show(['create']),
+		options: createOptions,
+	},
+	{
+		displayName: 'Options',
+		name: 'createOptions',
+		type: 'collection',
+		placeholder: 'Add Option',
+		default: {},
+		displayOptions: show(['createFromFile']),
+		options: [
+			{
+				displayName: 'File Name',
+				name: 'fileName',
+				type: 'string',
+				default: '',
+				description: 'File name sent with the upload; the binary data’s own file name when empty',
+			},
+			...createOptions,
+		],
+	},
+
+	transcriptionId(['get', 'getSummary', 'export', 'update', 'delete']),
+
+	{
+		displayName: 'Output',
+		name: 'output',
+		type: 'options',
+		displayOptions: show(['get']),
+		options: [
+			{ name: 'Text', value: 'text', description: 'One line per segment: [mm:ss] Speaker: text' },
+			{ name: 'Segments', value: 'segments', description: 'An array of segments with start, end, speaker and text' },
+			{ name: 'Status Only', value: 'none', description: 'The transcription’s state, without its text' },
+		],
+		default: 'text',
+	},
+	{
+		displayName: 'Options',
+		name: 'getOptions',
+		type: 'collection',
+		placeholder: 'Add Option',
+		default: {},
+		displayOptions: show(['get']),
+		options: [
+			{
+				displayName: 'Include Words',
+				name: 'includeWords',
+				type: 'boolean',
+				default: false,
+				description: 'Whether each segment carries its words with their times (Segments output, original language only)',
+			},
+			{
+				displayName: 'Translate To Name or ID',
+				name: 'lang',
+				type: 'options',
+				typeOptions: { loadOptionsMethod: 'getTranslationLanguages' },
+				default: '',
+				description:
+					'Read the transcript in this language; the transcription must be done. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+			},
+			{
+				displayName: 'Wait for Completion',
+				name: 'waitForCompletion',
+				type: 'boolean',
+				default: false,
+				description: 'Whether to wait until the transcription is done before reading it',
+			},
+			{
+				displayName: 'Wait Timeout (Seconds)',
+				name: 'waitTimeout',
+				type: 'number',
+				typeOptions: { minValue: 1 },
+				default: 900,
+				description: 'Longest time to wait when Wait for Completion is on',
+			},
+		],
+	},
+
+	{
+		displayName: 'Options',
+		name: 'summaryOptions',
+		type: 'collection',
+		placeholder: 'Add Option',
+		default: {},
+		displayOptions: show(['getSummary']),
+		options: [
+			{
+				displayName: 'Language Name or ID',
+				name: 'lang',
+				type: 'options',
+				typeOptions: { loadOptionsMethod: 'getTranslationLanguages' },
+				default: '',
+				description:
+					'Read the title and summary in this language. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+			},
+			{
+				displayName: 'Write If Missing',
+				name: 'writeIfMissing',
+				type: 'boolean',
+				default: false,
+				description: 'Whether to ask VocalStack to write a summary when the transcription has none yet',
+			},
+		],
+	},
+
+	{
+		displayName: 'Format',
+		name: 'format',
+		type: 'options',
+		displayOptions: show(['export']),
+		options: [
+			{ name: 'JSON', value: 'json' },
+			{ name: 'Markdown', value: 'md' },
+			{ name: 'PDF', value: 'pdf' },
+			{ name: 'SRT Subtitles', value: 'srt' },
+			{ name: 'Text', value: 'txt' },
+			{ name: 'WebVTT Subtitles', value: 'vtt' },
+			{ name: 'XLSX (Excel)', value: 'xlsx' },
+		],
+		default: 'srt',
+		description: 'The file format to export',
+	},
+	{
+		displayName: 'Put Output File in Field',
+		name: 'binaryPropertyName',
+		type: 'string',
+		required: true,
+		default: 'data',
+		displayOptions: show(['export']),
+		hint: 'The name of the output binary field to put the file in',
+	},
+	{
+		displayName: 'Options',
+		name: 'exportOptions',
+		type: 'collection',
+		placeholder: 'Add Option',
+		default: {},
+		displayOptions: show(['export']),
+		options: [
+			{
+				displayName: 'Include Summary',
+				name: 'summary',
+				type: 'boolean',
+				default: false,
+				description: 'Whether to put the AI summary first, when there is one (PDF, text, Markdown, JSON and XLSX)',
+			},
+			{
+				displayName: 'Language Name or ID',
+				name: 'lang',
+				type: 'options',
+				typeOptions: { loadOptionsMethod: 'getTranslationLanguages' },
+				default: '',
+				description:
+					'Export the transcript translated into this language. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+			},
+			{
+				displayName: 'Speaker Labels',
+				name: 'speakerLabels',
+				type: 'options',
+				options: [
+					{ name: 'As the Transcription', value: '' },
+					{ name: 'When Needed', value: 'auto' },
+					{ name: 'On', value: 'on' },
+					{ name: 'Off', value: 'off' },
+				],
+				default: '',
+				description: 'Override the transcription’s speaker labels for this file only',
+			},
+			{
+				displayName: 'Timestamps',
+				name: 'timestamps',
+				type: 'options',
+				options: [
+					{ name: 'One per Paragraph', value: 'paragraph' },
+					{ name: 'One per Line', value: 'line' },
+					{ name: 'Off', value: 'off' },
+				],
+				default: 'paragraph',
+				description: 'Timestamps in PDF, text and Markdown files',
+			},
+		],
+	},
+
+	{
+		displayName: 'Name',
+		name: 'name',
+		type: 'string',
+		required: true,
+		default: '',
+		displayOptions: show(['update']),
+		description: 'The new name, 1 to 200 characters',
+	},
+
+	{
+		displayName: 'Return All',
+		name: 'returnAll',
+		type: 'boolean',
+		default: false,
+		displayOptions: show(['getAll']),
+		description: 'Whether to return all results or only up to a given limit',
+	},
+	{
+		displayName: 'Limit',
+		name: 'limit',
+		type: 'number',
+		typeOptions: { minValue: 1 },
+		default: 50,
+		displayOptions: { show: { resource: ['transcription'], operation: ['getAll'], returnAll: [false] } },
+		description: 'Max number of results to return',
+	},
+	{
+		displayName: 'Simplify',
+		name: 'simplify',
+		type: 'boolean',
+		default: true,
+		displayOptions: show(['getAll']),
+		description: 'Whether to return a simplified version of the response instead of the raw data',
+	},
+	{
+		displayName: 'Filters',
+		name: 'filters',
+		type: 'collection',
+		placeholder: 'Add Filter',
+		default: {},
+		displayOptions: show(['getAll']),
+		options: [
+			{
+				displayName: 'Created After',
+				name: 'createdAfter',
+				type: 'dateTime',
+				default: '',
+				description: 'Only transcriptions created at or after this time',
+			},
+			{
+				displayName: 'Created Before',
+				name: 'createdBefore',
+				type: 'dateTime',
+				default: '',
+				description: 'Only transcriptions created before this time',
+			},
+			{
+				displayName: 'Kind',
+				name: 'kind',
+				type: 'options',
+				options: [
+					{ name: 'File', value: 'file' },
+					{ name: 'Link', value: 'link' },
+					{ name: 'Live', value: 'live' },
+				],
+				default: 'file',
+			},
+			{
+				displayName: 'Lifecycle',
+				name: 'lifecycle',
+				type: 'options',
+				options: [
+					{ name: 'Active', value: 'active' },
+					{ name: 'In Trash', value: 'archived' },
+					{ name: 'All', value: 'all' },
+				],
+				default: 'active',
+			},
+			{
+				displayName: 'Name Contains',
+				name: 'q',
+				type: 'string',
+				default: '',
+				description: 'Only transcriptions whose name matches these words',
+			},
+			{
+				displayName: 'Tag',
+				name: 'tag',
+				type: 'string',
+				default: '',
+				description: 'Only transcriptions with this tag',
+			},
+		],
+	},
+
+	{
+		displayName: 'Query',
+		name: 'query',
+		type: 'string',
+		required: true,
+		default: '',
+		displayOptions: show(['search']),
+		description: 'Words to find, 2 to 200 characters',
+	},
+	{
+		displayName: 'Limit',
+		name: 'limit',
+		type: 'number',
+		typeOptions: { minValue: 1, maxValue: 50 },
+		default: 50,
+		displayOptions: show(['search']),
+		description: 'Max number of results to return',
+	},
+	{
+		displayName: 'Options',
+		name: 'searchOptions',
+		type: 'collection',
+		placeholder: 'Add Option',
+		default: {},
+		displayOptions: show(['search']),
+		options: [
+			{
+				displayName: 'Language Name or ID',
+				name: 'lang',
+				type: 'options',
+				typeOptions: { loadOptionsMethod: 'getTranslationLanguages' },
+				default: '',
+				description:
+					'Also give each hit rendered in this language. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+			},
+			{
+				displayName: 'Transcription ID',
+				name: 'transcriptionId',
+				type: 'string',
+				default: '',
+				description: 'Search only this transcription',
+			},
+		],
+	},
+];
