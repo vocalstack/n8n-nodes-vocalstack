@@ -14,6 +14,13 @@ import { NodeApiError, sleep } from 'n8n-workflow';
 import type {
 	ApiErrorBody,
 	ApiLanguages,
+	ApiMetadata,
+	ApiMetadataField,
+	ApiMetadataFieldList,
+	ApiMetadataValue,
+	ApiTag,
+	ApiTagList,
+	ApiTagRef,
 	ApiSentence,
 	ApiSnapshot,
 	ApiSummary,
@@ -231,7 +238,242 @@ export function simplifyTranscription(t: ApiTranscription): IDataObject {
 	put(s, 'createdAt', t.createdAt);
 	put(s, 'finishedAt', finishedAt(t));
 	if (Array.isArray(t.tags) && t.tags.length) s.tags = t.tags.map((x) => String(x.name ?? ''));
+	const metadata = metadataOutput(t.metadata);
+	if (metadata) s.metadata = metadata;
 	return s;
+}
+
+export function metadataOutput(m: ApiMetadata | null | undefined): IDataObject | undefined {
+	if (!m || typeof m !== 'object') return undefined;
+	const out: IDataObject = {};
+	for (const k of SYSTEM_METADATA_KEYS) put(out, k, m[k]);
+	if (m.custom && typeof m.custom === 'object' && Object.keys(m.custom).length) out.custom = { ...m.custom } as IDataObject;
+	return Object.keys(out).length ? out : undefined;
+}
+
+export const SYSTEM_METADATA_KEYS = [
+	'recordedAt',
+	'location',
+	'event',
+	'description',
+	'externalId',
+	'externalUrl',
+	'episode',
+	'license',
+] as const;
+
+const SYSTEM_KEY_SET = new Set<string>(SYSTEM_METADATA_KEYS);
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+export const MAX_METADATA_FILTERS = 10;
+
+export function recordedAtValue(v: unknown): string | null {
+	if (v === null || v === undefined) return null;
+	const raw = String(v).trim();
+	if (!raw) return null;
+	if (DATE_ONLY.test(raw)) return raw;
+	const d = new Date(raw);
+	if (Number.isNaN(d.getTime())) throw new Error(`Recorded At "${raw}" is not a date (YYYY-MM-DD) or a date and time`);
+	return d.toISOString();
+}
+
+function customValue(raw: unknown, field: ApiMetadataField | undefined): ApiMetadataValue {
+	if (raw === null || raw === undefined) return null;
+	if (typeof raw !== 'string') return raw as ApiMetadataValue;
+	const text = raw.trim();
+	if (!field) return text;
+	switch (field.type) {
+		case 'number': {
+			if (!text) return null;
+			const n = Number(text);
+			if (!Number.isFinite(n)) throw new Error(`The metadata field "${field.key}" takes a number, not "${text}"`);
+			return n;
+		}
+		case 'boolean': {
+			if (!text) return null;
+			const lower = text.toLowerCase();
+			if (['true', 'yes', '1'].includes(lower)) return true;
+			if (['false', 'no', '0'].includes(lower)) return false;
+			throw new Error(`The metadata field "${field.key}" takes true or false, not "${text}"`);
+		}
+		case 'multi_choice':
+			return text
+				.split(',')
+				.map((x) => x.trim())
+				.filter(Boolean);
+		case 'date':
+		case 'datetime':
+			return text ? recordedAtValue(text) : null;
+		default:
+			return text;
+	}
+}
+
+export interface MetadataInput {
+	system: IDataObject;
+	custom: Array<{ key: string; value: unknown }>;
+	json?: unknown;
+}
+
+export function readMetadataInput(params: IDataObject): MetadataInput {
+	const system: IDataObject = {};
+	for (const k of SYSTEM_METADATA_KEYS) if (k in params) system[k] = params[k];
+	const rows = ((params.customFields as IDataObject | undefined)?.field ?? []) as IDataObject[];
+	const custom = rows
+		.map((r) => ({ key: String(r.key ?? '').trim(), value: r.value }))
+		.filter((r) => r.key);
+	return { system, custom, json: params.metadataJson };
+}
+
+function jsonOrUndefined(text: string): unknown {
+	try {
+		return JSON.parse(text) as unknown;
+	} catch {
+		return undefined;
+	}
+}
+
+function parseJsonObject(v: unknown): IDataObject | undefined {
+	if (v === undefined || v === null || v === '') return undefined;
+	const parsed: unknown = typeof v === 'string' ? jsonOrUndefined(v) : v;
+	if (parsed === undefined) throw new Error('Metadata (JSON) is not valid JSON');
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+		throw new Error('Metadata (JSON) must be an object, like {"location": "Berlin", "custom": {"series": "Spring"}}');
+	}
+	return parsed as IDataObject;
+}
+
+export async function buildMetadata(
+	this: VocalStackContext,
+	input: MetadataInput,
+	itemIndex?: number,
+): Promise<IDataObject | undefined> {
+	const out: IDataObject = {};
+	const custom: IDataObject = {};
+	const fromJson = parseJsonObject(input.json);
+	if (fromJson) {
+		for (const [k, v] of Object.entries(fromJson)) {
+			if (k === 'custom') {
+				if (v && typeof v === 'object' && !Array.isArray(v)) Object.assign(custom, v as IDataObject);
+				else if (v !== null) throw new Error('Metadata (JSON): custom must be an object');
+			} else if (SYSTEM_KEY_SET.has(k)) out[k] = v as IDataObject[string];
+			else custom[k] = v as IDataObject[string];
+		}
+	}
+	for (const [k, v] of Object.entries(input.system)) {
+		if (k === 'recordedAt') out[k] = recordedAtValue(v);
+		else if (k === 'episode') out[k] = v === '' || v === null || v === undefined ? null : Number(v);
+		else out[k] = typeof v === 'string' ? (v.trim() === '' ? null : v.trim()) : v;
+	}
+	if (input.custom.length) {
+		const fields = await metadataFields.call(this, itemIndex);
+		const byKey = new Map(fields.map((f) => [f.key.toLowerCase(), f]));
+		for (const { key, value } of input.custom) {
+			if (SYSTEM_KEY_SET.has(key)) {
+				out[key] = key === 'recordedAt' ? recordedAtValue(value) : (value as IDataObject[string]);
+				continue;
+			}
+			const field = byKey.get(key.toLowerCase());
+			custom[field?.key ?? key] = customValue(value, field) as IDataObject[string];
+		}
+	}
+	if (Object.keys(custom).length) out.custom = custom;
+	return Object.keys(out).length ? out : undefined;
+}
+
+export async function metadataFields(this: VocalStackContext, itemIndex?: number): Promise<ApiMetadataField[]> {
+	const r = ((await vocalStackGet.call(this, '/v1/metadata-fields', undefined, itemIndex)) ?? {}) as ApiMetadataFieldList;
+	return (r.fields ?? []).slice().sort((a, b) => a.position - b.position);
+}
+
+export function simplifyMetadataField(f: ApiMetadataField): IDataObject {
+	const out: IDataObject = {
+		id: f.id,
+		key: f.key,
+		label: f.label,
+		type: f.type,
+		public: f.public,
+		system: f.system,
+		position: f.position,
+	};
+	if (f.options && f.options.length) out.options = f.options;
+	return out;
+}
+
+export function tagNames(v: unknown): string[] {
+	const list = Array.isArray(v) ? v.map((x) => String(x)) : String(v ?? '').split(',');
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const raw of list) {
+		const name = raw.trim();
+		if (!name || seen.has(name.toLowerCase())) continue;
+		seen.add(name.toLowerCase());
+		out.push(name);
+	}
+	return out;
+}
+
+async function allTags(this: VocalStackContext, itemIndex?: number): Promise<ApiTag[]> {
+	const out: ApiTag[] = [];
+	let cursor: string | undefined;
+	do {
+		const page = ((await vocalStackGet.call(this, '/v1/tags', { cursor }, itemIndex)) ?? {}) as ApiTagList;
+		out.push(...(page.tags ?? []));
+		cursor = page.nextCursor ?? undefined;
+	} while (cursor);
+	return out;
+}
+
+export async function applyTags(
+	this: VocalStackContext,
+	transcriptionId: string,
+	add: string[],
+	remove: string[],
+	itemIndex?: number,
+): Promise<ApiTagRef[]> {
+	if (!add.length && !remove.length) return [];
+	const known = new Map((await allTags.call(this, itemIndex)).map((t) => [t.name.toLowerCase(), t]));
+	const added: ApiTagRef[] = [];
+	for (const name of add) {
+		let tag = known.get(name.toLowerCase());
+		if (!tag) {
+			tag = (await vocalStackRequest.call(this, 'POST', '/v1/tags', { json: { name }, itemIndex })).body as ApiTag;
+			known.set(name.toLowerCase(), tag);
+		}
+		await vocalStackRequest.call(this, 'POST', pathOf('/v1/tags/', tag.id, '/transcriptions'), {
+			json: { add: [transcriptionId] },
+			itemIndex,
+		});
+		added.push({ id: tag.id, name: tag.name, color: tag.color });
+	}
+	for (const name of remove) {
+		if (add.some((a) => a.toLowerCase() === name.toLowerCase())) continue;
+		const tag = known.get(name.toLowerCase());
+		if (!tag) continue;
+		await vocalStackRequest.call(this, 'POST', pathOf('/v1/tags/', tag.id, '/transcriptions'), {
+			json: { remove: [transcriptionId] },
+			itemIndex,
+		});
+	}
+	return added;
+}
+
+export function mergeTags(current: ApiTagRef[] | undefined, added: ApiTagRef[], removed: string[]): ApiTagRef[] {
+	const gone = new Set(removed.map((r) => r.toLowerCase()));
+	const out = (current ?? []).filter((t) => !gone.has(String(t.name ?? '').toLowerCase()));
+	for (const t of added) {
+		if (!out.some((x) => String(x.name ?? '').toLowerCase() === String(t.name ?? '').toLowerCase())) out.push(t);
+	}
+	return out;
+}
+
+export function metadataQuery(rows: IDataObject[] | undefined): IDataObject {
+	const qs: IDataObject = {};
+	const list = (rows ?? []).filter((r) => String(r.key ?? '').trim());
+	if (list.length > MAX_METADATA_FILTERS) {
+		throw new Error(`At most ${MAX_METADATA_FILTERS} metadata filters`);
+	}
+	for (const r of list) qs[`metadata[${String(r.key).trim()}]`] = String(r.value ?? '');
+	return qs;
 }
 
 export async function getTranscription(

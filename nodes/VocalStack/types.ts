@@ -40,7 +40,8 @@ export interface ApiTranscription {
 	endedAt?: string | null;
 	archivedAt?: string | null;
 	purgeAfter?: string | null;
-	tags?: Array<{ name?: string }>;
+	tags?: ApiTagRef[];
+	metadata?: ApiMetadata | null;
 	settings?: { speakerLabels?: string | null };
 }
 
@@ -129,4 +130,51 @@ export interface ApiLanguages {
 
 export interface ApiTranslation {
 	translations?: Record<string, string>;
+}
+
+export type ApiMetadataValue = string | number | boolean | string[] | null;
+
+export interface ApiMetadata {
+	recordedAt?: string | null;
+	location?: string | null;
+	event?: string | null;
+	description?: string | null;
+	externalId?: string | null;
+	externalUrl?: string | null;
+	episode?: number | null;
+	license?: string | null;
+	custom?: Record<string, ApiMetadataValue>;
+}
+
+export interface ApiTagRef {
+	id?: string;
+	name?: string;
+	color?: string;
+}
+
+export interface ApiTag {
+	id: string;
+	name: string;
+	color?: string;
+	createdAt?: string;
+}
+
+export interface ApiTagList {
+	tags?: ApiTag[];
+	nextCursor?: string | null;
+}
+
+export interface ApiMetadataField {
+	id: string;
+	key: string;
+	label: string;
+	type: string;
+	options?: string[];
+	public: boolean;
+	system: boolean;
+	position: number;
+}
+
+export interface ApiMetadataFieldList {
+	fields?: ApiMetadataField[];
 }

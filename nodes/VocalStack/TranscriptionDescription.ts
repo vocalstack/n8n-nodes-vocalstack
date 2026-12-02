@@ -2,6 +2,110 @@ import type { INodeProperties } from 'n8n-workflow';
 
 const show = (operation: string[]) => ({ show: { resource: ['transcription'], operation } });
 
+const customFieldsOption: INodeProperties = {
+	displayName: 'Custom Fields',
+	name: 'customFields',
+	type: 'fixedCollection',
+	typeOptions: { multipleValues: true },
+	placeholder: 'Add Custom Field',
+	default: {},
+	description:
+		'Your workspace’s own fields, set under metadata.custom. A key with no field yet makes one. Values are typed by the field: a number, true or false, or comma-separated choices for a multi-choice field. An empty value clears the field.',
+	options: [
+		{
+			displayName: 'Field',
+			name: 'field',
+			values: [
+				{
+					displayName: 'Key Name or ID',
+					name: 'key',
+					type: 'options',
+					typeOptions: { loadOptionsMethod: 'getCustomMetadataKeys' },
+					default: '',
+					description:
+						'The field’s key; a new key makes a field. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+				},
+				{
+					displayName: 'Value',
+					name: 'value',
+					type: 'string',
+					default: '',
+				},
+			],
+		},
+	],
+};
+
+const metadataOptions: INodeProperties[] = [
+	customFieldsOption,
+	{
+		displayName: 'Description',
+		name: 'description',
+		type: 'string',
+		typeOptions: { rows: 3 },
+		default: '',
+		description: 'What the recording is about',
+	},
+	{
+		displayName: 'Episode',
+		name: 'episode',
+		type: 'number',
+		default: 0,
+		description: 'Episode number',
+	},
+	{
+		displayName: 'Event',
+		name: 'event',
+		type: 'string',
+		default: '',
+		description: 'The event it was recorded at',
+	},
+	{
+		displayName: 'External ID',
+		name: 'externalId',
+		type: 'string',
+		default: '',
+		description: 'Your own system’s ID for it; unique in the workspace (VocalStack refuses a second transcription with the same one)',
+	},
+	{
+		displayName: 'External URL',
+		name: 'externalUrl',
+		type: 'string',
+		default: '',
+		description: 'A link to it in your own system',
+	},
+	{
+		displayName: 'License',
+		name: 'license',
+		type: 'string',
+		default: '',
+		description: 'The license of the recording',
+	},
+	{
+		displayName: 'Location',
+		name: 'location',
+		type: 'string',
+		default: '',
+		description: 'Where it was recorded',
+	},
+	{
+		displayName: 'Metadata (JSON)',
+		name: 'metadataJson',
+		type: 'json',
+		default: '{}',
+		description:
+			'Metadata as one JSON object, merged under the fields above: system keys (recordedAt, location, event, description, externalId, externalUrl, episode, license) and custom keys, at the top level or under "custom". null clears a key.',
+	},
+	{
+		displayName: 'Recorded At',
+		name: 'recordedAt',
+		type: 'string',
+		default: '',
+		placeholder: '2026-03-14 or 2026-03-14T10:30:00Z',
+		description: 'When it was recorded: a date, or a date and time',
+	},
+];
+
 export const transcriptionOperations: INodeProperties[] = [
 	{
 		displayName: 'Operation',
@@ -61,7 +165,7 @@ export const transcriptionOperations: INodeProperties[] = [
 			{
 				name: 'Update',
 				value: 'update',
-				description: 'Rename a transcription',
+				description: 'Rename a transcription, change its metadata or its tags',
 				action: 'Update a transcription',
 			},
 		],
@@ -97,6 +201,14 @@ const createOptions: INodeProperties[] = [
 		default: '',
 		description:
 			'The language spoken in the recording; detected when empty. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+	},
+	{
+		displayName: 'Tags',
+		name: 'tags',
+		type: 'string',
+		default: '',
+		placeholder: 'interviews, 2026',
+		description: 'Tag names, separated by commas; a tag your account does not have yet is made',
 	},
 	{
 		displayName: 'Summary',
@@ -181,6 +293,16 @@ export const transcriptionFields: INodeProperties[] = [
 			},
 			...createOptions,
 		],
+	},
+
+	{
+		displayName: 'Metadata',
+		name: 'metadata',
+		type: 'collection',
+		placeholder: 'Add Metadata Field',
+		default: {},
+		displayOptions: show(['create', 'createFromFile']),
+		options: metadataOptions,
 	},
 
 	transcriptionId(['get', 'getSummary', 'export', 'update', 'delete']),
@@ -348,10 +470,44 @@ export const transcriptionFields: INodeProperties[] = [
 		displayName: 'Name',
 		name: 'name',
 		type: 'string',
-		required: true,
 		default: '',
 		displayOptions: show(['update']),
-		description: 'The new name, 1 to 200 characters',
+		description: 'The new name, 1 to 200 characters; the name stays as it is when empty',
+	},
+	{
+		displayName: 'Metadata',
+		name: 'metadata',
+		type: 'collection',
+		placeholder: 'Add Metadata Field',
+		default: {},
+		displayOptions: show(['update']),
+		description: 'Only the fields added here change; the others keep their values. A field left empty is cleared.',
+		options: metadataOptions,
+	},
+	{
+		displayName: 'Tags',
+		name: 'tagOptions',
+		type: 'collection',
+		placeholder: 'Add Tag Option',
+		default: {},
+		displayOptions: show(['update']),
+		options: [
+			{
+				displayName: 'Add Tags',
+				name: 'addTags',
+				type: 'string',
+				default: '',
+				placeholder: 'interviews, 2026',
+				description: 'Tag names to put on it, separated by commas; a tag your account does not have yet is made',
+			},
+			{
+				displayName: 'Remove Tags',
+				name: 'removeTags',
+				type: 'string',
+				default: '',
+				description: 'Tag names to take off it, separated by commas',
+			},
+		],
 	},
 
 	{
@@ -424,18 +580,51 @@ export const transcriptionFields: INodeProperties[] = [
 				default: 'active',
 			},
 			{
+				displayName: 'Metadata',
+				name: 'metadata',
+				type: 'fixedCollection',
+				typeOptions: { multipleValues: true },
+				placeholder: 'Add Metadata Filter',
+				default: {},
+				description:
+					'Only transcriptions whose metadata field has this value, regardless of case (a date by its start: 2024 or 2024-03). Up to 10, all must match.',
+				options: [
+					{
+						displayName: 'Filter',
+						name: 'filter',
+						values: [
+							{
+								displayName: 'Key Name or ID',
+								name: 'key',
+								type: 'options',
+								typeOptions: { loadOptionsMethod: 'getMetadataKeys' },
+								default: '',
+								description:
+									'The field’s key, a system or custom one. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+							},
+							{
+								displayName: 'Value',
+								name: 'value',
+								type: 'string',
+								default: '',
+							},
+						],
+					},
+				],
+			},
+			{
 				displayName: 'Name Contains',
 				name: 'q',
 				type: 'string',
 				default: '',
-				description: 'Only transcriptions whose name matches these words',
+				description: 'Only transcriptions whose name or metadata matches these words',
 			},
 			{
 				displayName: 'Tag',
 				name: 'tag',
 				type: 'string',
 				default: '',
-				description: 'Only transcriptions with this tag',
+				description: 'Only transcriptions with this tag, by name or ID',
 			},
 		],
 	},
@@ -483,5 +672,35 @@ export const transcriptionFields: INodeProperties[] = [
 				description: 'Search only this transcription',
 			},
 		],
+	},
+];
+
+export const metadataFieldOperations: INodeProperties[] = [
+	{
+		displayName: 'Operation',
+		name: 'operation',
+		type: 'options',
+		noDataExpression: true,
+		displayOptions: { show: { resource: ['metadataField'] } },
+		options: [
+			{
+				name: 'Get Many',
+				value: 'getAll',
+				description: 'List the metadata fields of the workspace, system and custom, in order',
+				action: 'Get many metadata fields',
+			},
+		],
+		default: 'getAll',
+	},
+];
+
+export const metadataFieldFields: INodeProperties[] = [
+	{
+		displayName: 'Custom Fields Only',
+		name: 'customOnly',
+		type: 'boolean',
+		default: false,
+		displayOptions: { show: { resource: ['metadataField'], operation: ['getAll'] } },
+		description: 'Whether to leave out the eight system fields',
 	},
 ];

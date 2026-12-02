@@ -22,19 +22,30 @@ Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes
 
 ## Operations
 
-The **VocalStack** node has one resource, **Transcription**, with these operations:
+The **VocalStack** node has two resources, **Transcription** and **Metadata Field**. **Transcription** has these operations:
 
 | Operation | What it does |
 | --- | --- |
-| **Create** | Transcribes audio or video from a public link: a file URL, YouTube, Vimeo, SoundCloud, a podcast episode, an HLS or DASH stream and more. Options: name, spoken language (detected when empty), speaker labels (When Needed, On, Off), AI summary, and *Wait for Completion* with a timeout. |
+| **Create** | Transcribes audio or video from a public link: a file URL, YouTube, Vimeo, SoundCloud, a podcast episode, an HLS or DASH stream and more. Options: name, spoken language (detected when empty), speaker labels (When Needed, On, Off), AI summary, tags, and *Wait for Completion* with a timeout. *Metadata* sets the transcription's metadata (see below). |
 | **Create From File** | Uploads a file from an input binary field (for example from *Read/Write Files from Disk*, *HTTP Request* or *Google Drive*) and transcribes it. Same options as Create, plus the file name to send. |
 | **Get** | Returns the transcription's state and its transcript as **Text** (`[mm:ss] Speaker: text` lines) or **Segments** (start, end, speaker, text and optionally word timings), or **Status Only**. *Translate To* reads the transcript in another language. *Wait for Completion* waits until it is done first. |
 | **Get Summary** | Returns the AI title and summary, optionally in another language. *Write If Missing* asks VocalStack to write one when the transcription was made without it. |
 | **Export** | Downloads the transcript as a file into a binary field: SRT, WebVTT, plain text, Markdown, JSON, PDF or XLSX. Options: language (translated export), speaker labels, timestamps, include summary. |
-| **Get Many** | Lists your transcriptions, newest first, with *Return All* or a *Limit*. Filters: lifecycle (active, in trash, all), name, kind (file, link, live), tag, created after/before. |
+| **Get Many** | Lists your transcriptions, newest first, with *Return All* or a *Limit*. Filters: lifecycle (active, in trash, all), name or metadata text, kind (file, link, live), tag (name or ID), metadata (up to 10 *key = value* pairs, all must match, regardless of case; a date matches by its start, `2024-03`), created after/before. |
 | **Search** | Searches the words of your transcripts and returns one item per matching sentence, with its transcription and time. Can be limited to one transcription. |
-| **Update** | Renames a transcription. |
+| **Update** | Renames a transcription, changes its metadata (only the fields you add change; a field left empty is cleared) and adds or removes tags by name. |
 | **Delete** | Moves a transcription to the trash; it is purged after 30 days unless restored in the VocalStack app. |
+
+**Metadata Field → Get Many** lists the workspace's metadata fields in order: the eight system fields and your own (key, label, type, choices, public). *Custom Fields Only* leaves the system fields out.
+
+### Metadata and tags
+
+Every transcription item carries `tags` (names) and `metadata` when it has any, on Create, Get, Get Many, Update and the trigger.
+
+- **System fields**: Recorded At (a date `2026-03-14` or a date and time), Location, Event, Description, External ID (your own system's ID; unique in the workspace, a clash is refused with HTTP 409), External URL, Episode (a number) and License.
+- **Custom Fields**: your workspace's own fields, picked from the list or named by an expression; they go under `metadata.custom`. A key with no field yet makes one. Values are typed by the field: a number, `true`/`false`, or comma-separated choices for a multi-choice field.
+- **Metadata (JSON)**: one JSON object for everything at once, for example `{"location": "Berlin", "custom": {"series": "Spring"}}`; `null` clears a key.
+- **Tags** are names separated by commas. A tag the account does not have yet is made; removing a tag the transcription does not have is not an error.
 
 Create and Create From File start paid work: VocalStack bills transcriptions per transcribed second on your account. See [vocalstack.com](https://vocalstack.com) for pricing.
 
@@ -99,4 +110,5 @@ Built and linted with `@n8n/node-cli` 0.57 against `n8n-workflow` 2.x (`n8nNodes
 
 ## Version history
 
+- **0.2.0**: metadata and tags on Create, Create From File and Update; metadata and tag filters on Get Many; `metadata` on every transcription item; Metadata Field → Get Many.
 - **0.1.0**: first release: Transcription Create, Create From File, Get, Get Summary, Export, Get Many, Search, Update, Delete; VocalStack Trigger (Transcription Finished).

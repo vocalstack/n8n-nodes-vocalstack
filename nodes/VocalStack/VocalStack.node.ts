@@ -10,25 +10,38 @@ import type {
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import {
+	applyTags,
+	buildMetadata,
 	EXPORT_MIME,
 	fileNameFromDisposition,
 	getTranscription,
 	isRunning,
 	languageOptions,
+	mergeTags,
+	metadataFields,
+	metadataQuery,
 	multipartBody,
 	pathOf,
 	readHeader,
+	readMetadataInput,
 	readTranscript,
 	sameLanguage,
+	simplifyMetadataField,
 	simplifyTranscription,
 	summaryOf,
+	tagNames,
 	UPLOAD_TIMEOUT_MS,
 	vocalStackGet,
 	vocalStackRequest,
 	waitForTranscription,
 	writeSummary,
 } from './GenericFunctions';
-import { transcriptionFields, transcriptionOperations } from './TranscriptionDescription';
+import {
+	metadataFieldFields,
+	metadataFieldOperations,
+	transcriptionFields,
+	transcriptionOperations,
+} from './TranscriptionDescription';
 import type { ApiJob, ApiPage, ApiSearchResults, ApiTranscription } from './types';
 
 type Json = IDataObject;
@@ -40,6 +53,14 @@ function requireId(ctx: IExecuteFunctions, i: number): string {
 	const id = (ctx.getNodeParameter('transcriptionId', i) as string).trim();
 	if (!id) throw new NodeOperationError(ctx.getNode(), 'Transcription ID is required', { itemIndex: i });
 	return id;
+}
+
+async function createBody(ctx: IExecuteFunctions, options: IDataObject, i: number): Promise<Json> {
+	const body = createSettings(options);
+	const params = ctx.getNodeParameter('metadata', i, {}) as IDataObject;
+	const metadata = await buildMetadata.call(ctx, readMetadataInput(params), i);
+	if (metadata) body.metadata = metadata;
+	return body;
 }
 
 function createSettings(options: IDataObject): Json {
@@ -57,6 +78,8 @@ function createSettings(options: IDataObject): Json {
 
 async function finishCreate(ctx: IExecuteFunctions, created: unknown, options: IDataObject, i: number): Promise<Json> {
 	let t = created as ApiTranscription;
+	const tags = tagNames(options.tags);
+	if (tags.length) t.tags = mergeTags(t.tags, await applyTags.call(ctx, t.id, tags, [], i), []);
 	if (!t.job && !t.live) {
 		t.job = (await vocalStackGet.call(ctx, pathOf('/v1/transcriptions/', t.id, '/job'), undefined, i)) as ApiJob;
 	}
@@ -81,7 +104,7 @@ async function create(ctx: IExecuteFunctions, i: number): Promise<Json> {
 	if (url.length > 2048) throw new NodeOperationError(ctx.getNode(), 'The URL is longer than 2048 characters', { itemIndex: i });
 	const options = ctx.getNodeParameter('createOptions', i, {}) as IDataObject;
 	const res = await vocalStackRequest.call(ctx, 'POST', '/v1/transcriptions', {
-		json: { ...createSettings(options), url },
+		json: { ...(await createBody(ctx, options, i)), url },
 		itemIndex: i,
 	});
 	return finishCreate(ctx, res.body, options, i);
@@ -96,7 +119,7 @@ async function createFromFile(ctx: IExecuteFunctions, i: number): Promise<Json> 
 	const ext = binary.fileExtension ? `.${binary.fileExtension}` : '';
 	const fileName = ((options.fileName as string) || binary.fileName || `upload${ext}`).trim();
 	const { body, contentType } = multipartBody(
-		createSettings(options),
+		await createBody(ctx, options, i),
 		bytes,
 		fileName,
 		binary.mimeType || 'application/octet-stream',
@@ -183,7 +206,11 @@ async function getAll(ctx: IExecuteFunctions, i: number): Promise<Json[]> {
 	const limit = returnAll ? Infinity : (ctx.getNodeParameter('limit', i) as number);
 	const simplify = ctx.getNodeParameter('simplify', i, true) as boolean;
 	const filters = ctx.getNodeParameter('filters', i, {}) as IDataObject;
-	const qs: IDataObject = { ...filters };
+	const { metadata: metadataFilter, ...rest } = filters;
+	const qs: IDataObject = {
+		...rest,
+		...metadataQuery((metadataFilter as IDataObject | undefined)?.filter as IDataObject[] | undefined),
+	};
 	for (const k of ['createdAfter', 'createdBefore']) {
 		if (qs[k]) qs[k] = new Date(qs[k] as string).toISOString();
 	}
@@ -244,16 +271,44 @@ async function search(ctx: IExecuteFunctions, i: number): Promise<Json[]> {
 
 async function update(ctx: IExecuteFunctions, i: number): Promise<Json> {
 	const id = requireId(ctx, i);
-	const name = (ctx.getNodeParameter('name', i) as string).trim();
-	const n = [...name].length;
-	if (n === 0 || n > 200) {
+	const name = ((ctx.getNodeParameter('name', i, '') as string) || '').trim();
+	if ([...name].length > 200) {
 		throw new NodeOperationError(ctx.getNode(), 'The name must be 1 to 200 characters', { itemIndex: i });
 	}
-	const res = await vocalStackRequest.call(ctx, 'PATCH', pathOf('/v1/transcriptions/', id), {
-		json: { name },
-		itemIndex: i,
-	});
-	return simplifyTranscription(res.body as ApiTranscription);
+	const metadata = await buildMetadata.call(
+		ctx,
+		readMetadataInput(ctx.getNodeParameter('metadata', i, {}) as IDataObject),
+		i,
+	);
+	const tagOptions = ctx.getNodeParameter('tagOptions', i, {}) as IDataObject;
+	const add = tagNames(tagOptions.addTags);
+	const removeTags = tagNames(tagOptions.removeTags);
+	if (!name && !metadata && !add.length && !removeTags.length) {
+		throw new NodeOperationError(ctx.getNode(), 'Nothing to update: set a name, metadata or tags', { itemIndex: i });
+	}
+	const patch: Json = {};
+	if (name) patch.name = name;
+	if (metadata) patch.metadata = metadata;
+	let t: ApiTranscription;
+	if (Object.keys(patch).length) {
+		const res = await vocalStackRequest.call(ctx, 'PATCH', pathOf('/v1/transcriptions/', id), {
+			json: patch,
+			itemIndex: i,
+		});
+		t = res.body as ApiTranscription;
+	} else {
+		t = await getTranscription.call(ctx, id, i);
+	}
+	if (add.length || removeTags.length) {
+		t.tags = mergeTags(t.tags, await applyTags.call(ctx, id, add, removeTags, i), removeTags);
+	}
+	return simplifyTranscription(t);
+}
+
+async function getMetadataFields(ctx: IExecuteFunctions, i: number): Promise<Json[]> {
+	const customOnly = ctx.getNodeParameter('customOnly', i, false) as boolean;
+	const fields = await metadataFields.call(ctx, i);
+	return fields.filter((f) => !customOnly || !f.system).map(simplifyMetadataField);
 }
 
 async function remove(ctx: IExecuteFunctions, i: number): Promise<Json> {
@@ -288,11 +343,16 @@ export class VocalStack implements INodeType {
 				name: 'resource',
 				type: 'options',
 				noDataExpression: true,
-				options: [{ name: 'Transcription', value: 'transcription' }],
+				options: [
+					{ name: 'Metadata Field', value: 'metadataField' },
+					{ name: 'Transcription', value: 'transcription' },
+				],
 				default: 'transcription',
 			},
 			...transcriptionOperations,
 			...transcriptionFields,
+			...metadataFieldOperations,
+			...metadataFieldFields,
 		],
 	};
 
@@ -304,6 +364,18 @@ export class VocalStack implements INodeType {
 			async getTranslationLanguages(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				return languageOptions.call(this, 'translation');
 			},
+			async getCustomMetadataKeys(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				return (await metadataFields.call(this))
+					.filter((f) => !f.system)
+					.map((f) => ({ name: f.label, value: f.key, description: f.type }));
+			},
+			async getMetadataKeys(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				return (await metadataFields.call(this)).map((f) => ({
+					name: f.label,
+					value: f.key,
+					description: f.system ? `System field (${f.type})` : f.type,
+				}));
+			},
 		},
 	};
 
@@ -312,9 +384,13 @@ export class VocalStack implements INodeType {
 		const returnData: INodeExecutionData[] = [];
 		for (let i = 0; i < items.length; i++) {
 			try {
+				const resource = this.getNodeParameter('resource', i, 'transcription') as string;
 				const operation = this.getNodeParameter('operation', i) as string;
 				let result: Json | Json[];
-				switch (operation) {
+				switch (resource === 'metadataField' ? `metadataField:${operation}` : operation) {
+					case 'metadataField:getAll':
+						result = await getMetadataFields(this, i);
+						break;
 					case 'create':
 						result = await create(this, i);
 						break;
