@@ -74,6 +74,7 @@ test('create sends metadata with typed custom fields and tags the transcription'
 	});
 	const [[out]] = await run(ctx);
 	const post = calls.find((c) => c.method === 'POST' && c.url.endsWith('/v1/transcriptions'));
+	assert.deepEqual(post.body.settings, { speakerLabels: 'auto', summary: true, title: true, summaryTranslations: true });
 	assert.deepEqual(post.body.metadata, {
 		license: 'CC-BY',
 		location: 'Berlin',

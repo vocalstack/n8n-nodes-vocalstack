@@ -66,10 +66,10 @@ async function createBody(ctx: IExecuteFunctions, options: IDataObject, i: numbe
 function createSettings(options: IDataObject): Json {
 	const settings: Json = { speakerLabels: (options.speakerLabels as string) || 'auto' };
 	if (options.spokenLanguage) settings.spokenLanguage = options.spokenLanguage;
-	if (options.summary === true) {
-		settings.summary = true;
-		settings.title = true;
-	}
+	const summary = options.summary !== false;
+	settings.summary = summary;
+	settings.title = summary;
+	settings.summaryTranslations = summary;
 	const body: Json = { settings };
 	const name = typeof options.name === 'string' ? options.name.trim() : '';
 	if (name) body.name = name;

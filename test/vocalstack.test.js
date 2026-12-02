@@ -80,7 +80,7 @@ test('create posts the link with its settings', async () => {
 	assert.deepEqual(calls[0].body, {
 		url: 'https://example.com/a.mp3',
 		name: 'Interview',
-		settings: { speakerLabels: 'on', spokenLanguage: 'en', summary: true, title: true },
+		settings: { speakerLabels: 'on', spokenLanguage: 'en', summary: true, title: true, summaryTranslations: true },
 	});
 	assert.equal(out.json.id, 't1');
 	assert.equal(out.json.state, 'queued');
@@ -120,7 +120,7 @@ test('create from file uploads multipart with options and the file bytes', async
 	assert.match(type, /^multipart\/form-data; boundary=/);
 	const boundary = type.split('boundary=')[1];
 	const body = req.body.toString('latin1');
-	assert.ok(body.startsWith(`--${boundary}\r\nContent-Disposition: form-data; name="options"\r\n\r\n{"settings":{"speakerLabels":"auto"}}\r\n`));
+	assert.ok(body.startsWith(`--${boundary}\r\nContent-Disposition: form-data; name="options"\r\n\r\n{"settings":{"speakerLabels":"auto","summary":false,"title":false,"summaryTranslations":false}}\r\n`));
 	assert.ok(body.includes('Content-Disposition: form-data; name="file"; filename="meeting %221%22.wav"\r\nContent-Type: audio/wav\r\n\r\nRIFF....WAVEfmt fake audio\r\n'));
 	assert.ok(body.endsWith(`--${boundary}--\r\n`));
 	assert.equal(req.json, undefined);

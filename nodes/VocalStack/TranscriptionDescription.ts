@@ -214,8 +214,8 @@ const createOptions: INodeProperties[] = [
 		displayName: 'Summary',
 		name: 'summary',
 		type: 'boolean',
-		default: false,
-		description: 'Whether to write an AI title and summary once the transcription is done (recordings of a minute or more)',
+		default: true,
+		description: 'Whether to write an AI title and summary, and their translations, once the transcription is done (recordings of a minute or more); on unless turned off',
 	},
 	{
 		displayName: 'Wait for Completion',
