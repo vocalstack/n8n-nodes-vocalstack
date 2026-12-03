@@ -60,14 +60,22 @@ The **VocalStack Trigger** node polls your account and starts the workflow once 
 
 ## Credentials
 
-You need a VocalStack account and an API key.
+You need a VocalStack account ([sign up](https://app.vocalstack.com)). Each node has an **Authentication** choice:
 
-1. Sign up or sign in at [app.vocalstack.com](https://app.vocalstack.com).
-2. Open **Developers → API keys** and create a key.
-3. In n8n, create a **VocalStack API** credential and paste the key into **API Key**.
-4. Leave **Base URL** as `https://api.vocalstack.com` unless VocalStack gave you another address.
+**Connect (One Click)**, the default:
 
-n8n checks the credential with `GET /v1/me`. Every request sends the key as `Authorization: Bearer <key>`.
+1. In n8n, create a **VocalStack OAuth2 API** credential and click **Connect my account**.
+2. Sign in to VocalStack, pick the workspace and click **Authenticate**.
+
+VocalStack makes an API key named *n8n* for that workspace and hands it to n8n. It is listed under **Developers → API keys**, where you can revoke it.
+
+**API Key**:
+
+1. In VocalStack, open **Developers → API keys** and create a key.
+2. In n8n, create a **VocalStack API** credential and paste the key into **API Key**.
+3. Leave **Base URL** as `https://api.vocalstack.com` unless VocalStack gave you another address.
+
+n8n checks an API key credential with `GET /v1/me`. Either way, every request sends the key as `Authorization: Bearer <key>`.
 
 ## Compatibility
 

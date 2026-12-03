@@ -5,6 +5,7 @@ import type {
 	IHttpRequestMethods,
 	IHttpRequestOptions,
 	ILoadOptionsFunctions,
+	INodeProperties,
 	INodePropertyOptions,
 	IPollFunctions,
 	JsonObject,
@@ -33,6 +34,36 @@ export type VocalStackContext = IExecuteFunctions | IPollFunctions | ILoadOption
 
 export const DEFAULT_BASE_URL = 'https://api.vocalstack.com';
 export const CREDENTIAL = 'vocalStackApi';
+export const CONNECT_CREDENTIAL_TYPE = 'vocalStackOAuth2Api';
+
+export const authenticationProperty: INodeProperties = {
+	displayName: 'Authentication',
+	name: 'authentication',
+	type: 'options',
+	options: [
+		{ name: 'API Key', value: 'apiKey' },
+		{ name: 'Connect (One Click)', value: 'oAuth2' },
+	],
+	default: 'oAuth2',
+};
+
+export const credentialsFor = [
+	{ name: CONNECT_CREDENTIAL_TYPE, required: true, displayOptions: { show: { authentication: ['oAuth2'] } } },
+	{ name: CREDENTIAL, required: true, displayOptions: { show: { authentication: ['apiKey'] } } },
+];
+
+function credentialName(this: VocalStackContext): string {
+	let auth: unknown;
+	try {
+		auth =
+			'getInputData' in this
+				? this.getNodeParameter('authentication', 0, 'oAuth2')
+				: (this.getNodeParameter as (name: string, fallback: unknown) => unknown)('authentication', 'oAuth2');
+	} catch {
+		auth = 'oAuth2';
+	}
+	return auth === 'apiKey' ? CREDENTIAL : CONNECT_CREDENTIAL_TYPE;
+}
 const DEFAULT_TIMEOUT_MS = 120_000;
 export const UPLOAD_TIMEOUT_MS = 15 * 60_000;
 const TRANSLATION_BATCH = 40;
@@ -110,7 +141,8 @@ export async function vocalStackRequest(
 	path: string,
 	opts: RequestOptions = {},
 ): Promise<VocalStackResponse> {
-	const credentials = await this.getCredentials(CREDENTIAL);
+	const credential = credentialName.call(this);
+	const credentials = await this.getCredentials(credential);
 	const base = String(credentials.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
 	const request: IHttpRequestOptions = {
 		method,
@@ -128,7 +160,7 @@ export async function vocalStackRequest(
 
 	let res: { body?: unknown; headers?: IDataObject; statusCode?: number };
 	try {
-		res = (await this.helpers.httpRequestWithAuthentication.call(this, CREDENTIAL, request)) as typeof res;
+		res = (await this.helpers.httpRequestWithAuthentication.call(this, credential, request)) as typeof res;
 	} catch (error) {
 		const why = error instanceof Error ? error.message : String(error);
 		throw new NodeApiError(this.getNode(), { message: why } as JsonObject, {

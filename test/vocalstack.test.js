@@ -75,7 +75,7 @@ test('create posts the link with its settings', async () => {
 	});
 	const [[out]] = await run(ctx);
 	assert.equal(calls.length, 1);
-	assert.equal(calls[0].credentialType, 'vocalStackApi');
+	assert.equal(calls[0].credentialType, 'vocalStackOAuth2Api', 'Connect is the default');
 	assert.equal(calls[0].url, `${BASE}/v1/transcriptions`);
 	assert.deepEqual(calls[0].body, {
 		url: 'https://example.com/a.mp3',
@@ -314,4 +314,44 @@ test('a validation error is a NodeOperationError', async () => {
 	});
 	await assert.rejects(run(ctx), /2 to 200 characters/);
 	assert.equal(calls.length, 0);
+});
+
+test('the Connect credential is OAuth 2.0 with PKCE against VocalStack Connect', () => {
+	const { VocalStackOAuth2Api } = require('../dist/credentials/VocalStackOAuth2Api.credentials.js');
+	const c = new VocalStackOAuth2Api();
+	const v = (n) => c.properties.find((p) => p.name === n);
+	assert.equal(c.name, 'vocalStackOAuth2Api');
+	assert.deepEqual(c.extends, ['oAuth2Api']);
+	assert.equal(v('grantType').default, 'pkce');
+	assert.equal(v('authUrl').default, 'https://app.vocalstack.com/connect');
+	assert.equal(v('accessTokenUrl').default, 'https://api.vocalstack.com/v1/connect/token');
+	assert.equal(v('clientId').default, 'n8n');
+	assert.equal(v('scope').default, 'read write');
+	assert.equal(v('authQueryParameters').default, 'client_name=n8n&reach=account');
+	assert.equal(v('authentication').default, 'body');
+	for (const p of c.properties) assert.equal(p.type, 'hidden', p.name);
+});
+
+test('both nodes offer Connect first and the API key as the other choice', () => {
+	const { VocalStack } = require('../dist/nodes/VocalStack/VocalStack.node.js');
+	const { VocalStackTrigger } = require('../dist/nodes/VocalStackTrigger/VocalStackTrigger.node.js');
+	for (const Node of [VocalStack, VocalStackTrigger]) {
+		const d = new Node().description;
+		const auth = d.properties.find((p) => p.name === 'authentication');
+		assert.equal(auth.default, 'oAuth2');
+		assert.deepEqual(auth.options.map((o) => o.value).sort(), ['apiKey', 'oAuth2']);
+		assert.deepEqual(
+			d.credentials.map((c) => [c.name, c.displayOptions.show.authentication[0]]),
+			[['vocalStackOAuth2Api', 'oAuth2'], ['vocalStackApi', 'apiKey']],
+		);
+	}
+});
+
+test('the API key choice sends requests with the API key credential', async () => {
+	const { ctx, calls } = executeContext({
+		params: { authentication: 'apiKey', operation: 'create', url: 'https://example.com/a.mp3', createOptions: {} },
+		routes: { 'POST /v1/transcriptions': { status: 201, body: transcription('queued') } },
+	});
+	await run(ctx);
+	assert.equal(calls[0].credentialType, 'vocalStackApi');
 });

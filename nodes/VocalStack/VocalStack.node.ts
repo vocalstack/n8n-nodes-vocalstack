@@ -10,6 +10,8 @@ import type {
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import {
+	authenticationProperty,
+	credentialsFor,
 	applyTags,
 	buildMetadata,
 	EXPORT_MIME,
@@ -336,8 +338,9 @@ export class VocalStack implements INodeType {
 		usableAsTool: true,
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
-		credentials: [{ name: 'vocalStackApi', required: true }],
+		credentials: credentialsFor,
 		properties: [
+			authenticationProperty,
 			{
 				displayName: 'Resource',
 				name: 'resource',

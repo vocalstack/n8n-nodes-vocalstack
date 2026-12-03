@@ -8,6 +8,8 @@ import type {
 import { NodeConnectionTypes } from 'n8n-workflow';
 
 import {
+	authenticationProperty,
+	credentialsFor,
 	finishedAt,
 	isFinished,
 	readTranscript,
@@ -65,8 +67,9 @@ export class VocalStackTrigger implements INodeType {
 		polling: true,
 		inputs: [],
 		outputs: [NodeConnectionTypes.Main],
-		credentials: [{ name: 'vocalStackApi', required: true }],
+		credentials: credentialsFor,
 		properties: [
+			authenticationProperty,
 			{
 				displayName: 'Event',
 				name: 'event',

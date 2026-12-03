@@ -42,7 +42,8 @@
 		"n8nNodesApiVersion": 1,
 		"strict": true,
 		"credentials": [
-			"dist/credentials/VocalStackApi.credentials.js"
+			"dist/credentials/VocalStackApi.credentials.js",
+			"dist/credentials/VocalStackOAuth2Api.credentials.js"
 		],
 		"nodes": [
 			"dist/nodes/VocalStack/VocalStack.node.js",
