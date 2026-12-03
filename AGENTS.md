@@ -29,6 +29,9 @@ be approved
   implement the missing parts** based on the real requirements / API docs.
 - Never output `Wordpress`-specific code unless the project is actually about
   WordPress.
+- Releasing: bump `version` in package.json (and its package-lock.json) with a
+  README changelog line, push to main; `.github/workflows/publish.yml` publishes
+  any version not yet on npm (npm trusted publishing, provenance) and tags it.
 
 ## Project structure
 There are two main folders in this project:
