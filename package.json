@@ -1,6 +1,6 @@
 {
 	"name": "n8n-nodes-vocalstack",
-	"version": "0.2.0",
+	"version": "0.0.2",
 	"description": "n8n nodes for VocalStack: transcribe, translate, summarize and export speech from links and files.",
 	"license": "MIT",
 	"homepage": "https://vocalstack.com",

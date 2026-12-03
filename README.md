@@ -118,5 +118,5 @@ Built and linted with `@n8n/node-cli` 0.57 against `n8n-workflow` 2.x (`n8nNodes
 
 ## Version history
 
-- **0.2.0**: metadata and tags on Create, Create From File and Update; metadata and tag filters on Get Many; `metadata` on every transcription item; Metadata Field → Get Many.
-- **0.1.0**: first release: Transcription Create, Create From File, Get, Get Summary, Export, Get Many, Search, Update, Delete; VocalStack Trigger (Transcription Finished).
+- **0.0.2**: first release: Transcription Create, Create From File, Get, Get Summary, Export, Get Many, Search, Update, Delete, with metadata and tags; Metadata Field → Get Many; VocalStack Trigger (Transcription Finished); sign in with one-click Connect or an API key.
+- **0.0.1**: placeholder that created the npm package; install 0.0.2 or later.

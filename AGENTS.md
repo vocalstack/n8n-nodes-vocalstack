@@ -29,7 +29,8 @@ be approved
   implement the missing parts** based on the real requirements / API docs.
 - Never output `Wordpress`-specific code unless the project is actually about
   WordPress.
-- Releasing: bump `version` in package.json (and its package-lock.json) with a
+- Releasing: bump only the patch number of `version` (0.0.2 → 0.0.3); a new
+  minor or major version needs Alex's consent. Bump `version` in package.json (and its package-lock.json) with a
   README changelog line, push to main; `.github/workflows/publish.yml` publishes
   any version not yet on npm (npm trusted publishing, provenance) and tags it.
 
