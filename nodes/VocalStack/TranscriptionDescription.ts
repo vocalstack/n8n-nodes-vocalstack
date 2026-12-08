@@ -467,12 +467,21 @@ export const transcriptionFields: INodeProperties[] = [
 	},
 
 	{
-		displayName: 'Name',
-		name: 'name',
-		type: 'string',
-		default: '',
+		displayName: 'Update Fields',
+		name: 'updateFields',
+		type: 'collection',
+		placeholder: 'Add Field',
+		default: {},
 		displayOptions: show(['update']),
-		description: 'The new name, 1 to 200 characters; the name stays as it is when empty',
+		options: [
+			{
+				displayName: 'Name',
+				name: 'name',
+				type: 'string',
+				default: '',
+				description: 'The new name, 1 to 200 characters',
+			},
+		],
 	},
 	{
 		displayName: 'Metadata',
@@ -696,11 +705,20 @@ export const metadataFieldOperations: INodeProperties[] = [
 
 export const metadataFieldFields: INodeProperties[] = [
 	{
-		displayName: 'Custom Fields Only',
-		name: 'customOnly',
-		type: 'boolean',
-		default: false,
+		displayName: 'Options',
+		name: 'options',
+		type: 'collection',
+		placeholder: 'Add Option',
+		default: {},
 		displayOptions: { show: { resource: ['metadataField'], operation: ['getAll'] } },
-		description: 'Whether to leave out the eight system fields',
+		options: [
+			{
+				displayName: 'Custom Fields Only',
+				name: 'customOnly',
+				type: 'boolean',
+				default: false,
+				description: 'Whether to leave out the eight system fields',
+			},
+		],
 	},
 ];

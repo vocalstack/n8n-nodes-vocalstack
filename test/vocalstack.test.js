@@ -266,7 +266,7 @@ test('search returns one item per hit', async () => {
 test('update renames and delete archives', async () => {
 	const { ctx, calls } = executeContext({
 		params: [
-			{ operation: 'update', transcriptionId: 't1', name: ' New name ' },
+			{ operation: 'update', transcriptionId: 't1', updateFields: { name: ' New name ' } },
 			{ operation: 'delete', transcriptionId: 't1' },
 		],
 		items: [{ json: {} }, { json: {} }],

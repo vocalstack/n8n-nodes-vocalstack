@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.3
+
+- Changes asked for in n8n's verification review: Transcription Update's *Name* is now in an *Update Fields* collection, and Metadata Field Get Many's *Custom Fields Only* is in an *Options* collection. Workflows that set either need it set again.
+
 ## 0.0.2 (first release)
 
 - Connect (One Click): a VocalStack OAuth2 API credential (OAuth 2.0 with PKCE), the default; API Key stays as the other Authentication choice.

@@ -273,7 +273,8 @@ async function search(ctx: IExecuteFunctions, i: number): Promise<Json[]> {
 
 async function update(ctx: IExecuteFunctions, i: number): Promise<Json> {
 	const id = requireId(ctx, i);
-	const name = ((ctx.getNodeParameter('name', i, '') as string) || '').trim();
+	const updateFields = ctx.getNodeParameter('updateFields', i, {}) as IDataObject;
+	const name = ((updateFields.name as string) || '').trim();
 	if ([...name].length > 200) {
 		throw new NodeOperationError(ctx.getNode(), 'The name must be 1 to 200 characters', { itemIndex: i });
 	}
@@ -308,7 +309,8 @@ async function update(ctx: IExecuteFunctions, i: number): Promise<Json> {
 }
 
 async function getMetadataFields(ctx: IExecuteFunctions, i: number): Promise<Json[]> {
-	const customOnly = ctx.getNodeParameter('customOnly', i, false) as boolean;
+	const options = ctx.getNodeParameter('options', i, {}) as IDataObject;
+	const customOnly = options.customOnly === true;
 	const fields = await metadataFields.call(ctx, i);
 	return fields.filter((f) => !customOnly || !f.system).map(simplifyMetadataField);
 }

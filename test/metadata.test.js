@@ -117,7 +117,7 @@ test('update patches metadata, clears an emptied field and swaps tags', async ()
 		params: {
 			operation: 'update',
 			transcriptionId: 't1',
-			name: '',
+			updateFields: {},
 			metadata: { location: '', metadataJson: { externalUrl: null } },
 			tagOptions: { addTags: 'Done', removeTags: 'draft, missing' },
 		},
@@ -147,7 +147,7 @@ test('update patches metadata, clears an emptied field and swaps tags', async ()
 
 test('update with only tags reads the transcription instead of patching', async () => {
 	const { ctx, calls } = executeContext({
-		params: { operation: 'update', transcriptionId: 't1', name: '', metadata: {}, tagOptions: { addTags: 'x' } },
+		params: { operation: 'update', transcriptionId: 't1', updateFields: { name: '' }, metadata: {}, tagOptions: { addTags: 'x' } },
 		routes: {
 			'GET /v1/transcriptions/t1': { body: transcription() },
 			'GET /v1/tags': { body: { tags: [{ id: 'g1', name: 'X', color: 'teal', createdAt: 'x' }] } },
@@ -161,7 +161,7 @@ test('update with only tags reads the transcription instead of patching', async 
 
 test('update with nothing to change is refused before any request', async () => {
 	const { ctx, calls } = executeContext({
-		params: { operation: 'update', transcriptionId: 't1', name: ' ', metadata: {}, tagOptions: {} },
+		params: { operation: 'update', transcriptionId: 't1', updateFields: { name: ' ' }, metadata: {}, tagOptions: {} },
 		routes: {},
 	});
 	await assert.rejects(run(ctx), /Nothing to update/);
@@ -176,7 +176,7 @@ test('a bad typed custom value or JSON is refused before the write', async () =>
 		{ recordedAt: 'someday' },
 	]) {
 		const { ctx, calls } = executeContext({
-			params: { operation: 'update', transcriptionId: 't1', name: 'x', metadata, tagOptions: {} },
+			params: { operation: 'update', transcriptionId: 't1', updateFields: { name: 'x' }, metadata, tagOptions: {} },
 			routes: { 'GET /v1/metadata-fields': { body: fields } },
 		});
 		await assert.rejects(run(ctx));
@@ -186,7 +186,7 @@ test('a bad typed custom value or JSON is refused before the write', async () =>
 
 test('an externalId clash surfaces the API conflict', async () => {
 	const { ctx } = executeContext({
-		params: { operation: 'update', transcriptionId: 't1', name: '', metadata: { externalId: 'dup' }, tagOptions: {} },
+		params: { operation: 'update', transcriptionId: 't1', updateFields: { name: '' }, metadata: { externalId: 'dup' }, tagOptions: {} },
 		routes: {
 			'PATCH /v1/transcriptions/t1': {
 				status: 409,
@@ -239,8 +239,8 @@ test('more than ten metadata filters are refused', async () => {
 test('metadata field get many lists fields in order, custom only on request', async () => {
 	const { ctx } = executeContext({
 		params: [
-			{ resource: 'metadataField', operation: 'getAll', customOnly: false },
-			{ resource: 'metadataField', operation: 'getAll', customOnly: true },
+			{ resource: 'metadataField', operation: 'getAll', options: {} },
+			{ resource: 'metadataField', operation: 'getAll', options: { customOnly: true } },
 		],
 		items: [{ json: {} }, { json: {} }],
 		routes: { 'GET /v1/metadata-fields': { body: fields } },

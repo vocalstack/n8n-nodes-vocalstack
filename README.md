@@ -36,7 +36,7 @@ The **VocalStack** node has two resources, **Transcription** and **Metadata Fiel
 | **Update** | Renames a transcription, changes its metadata (only the fields you add change; a field left empty is cleared) and adds or removes tags by name. |
 | **Delete** | Moves a transcription to the trash; it is purged after 30 days unless restored in the VocalStack app. |
 
-**Metadata Field → Get Many** lists the workspace's metadata fields in order: the eight system fields and your own (key, label, type, choices, public). *Custom Fields Only* leaves the system fields out.
+**Metadata Field → Get Many** lists the workspace's metadata fields in order: the eight system fields and your own (key, label, type, choices, public). *Options → Custom Fields Only* leaves the system fields out.
 
 ### Metadata and tags
 
@@ -118,5 +118,6 @@ Built and linted with `@n8n/node-cli` 0.57 against `n8n-workflow` 2.x (`n8nNodes
 
 ## Version history
 
+- **0.0.3**: Update's Name moves into Update Fields and Metadata Field Get Many's Custom Fields Only into Options (n8n's review).
 - **0.0.2**: first release: Transcription Create, Create From File, Get, Get Summary, Export, Get Many, Search, Update, Delete, with metadata and tags; Metadata Field → Get Many; VocalStack Trigger (Transcription Finished); sign in with one-click Connect or an API key.
 - **0.0.1**: placeholder that created the npm package; install 0.0.2 or later.
