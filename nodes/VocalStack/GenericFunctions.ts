@@ -204,7 +204,7 @@ export async function vocalStackGet(
 	return (await vocalStackRequest.call(this, 'GET', path, { qs, itemIndex })).body;
 }
 
-function put(o: IDataObject, k: string, v: unknown): void {
+export function put(o: IDataObject, k: string, v: unknown): void {
 	if (v !== undefined && v !== null) o[k] = v as IDataObject[string];
 }
 
@@ -266,6 +266,7 @@ export function simplifyTranscription(t: ApiTranscription): IDataObject {
 	put(s, 'speakerCount', t.speakerCount);
 	put(s, 'title', t.title);
 	put(s, 'summary', t.summary);
+	putKeyPoints(s, t.keyPoints);
 	put(s, 'lifecycle', t.lifecycle);
 	put(s, 'createdAt', t.createdAt);
 	put(s, 'finishedAt', finishedAt(t));
@@ -273,6 +274,12 @@ export function simplifyTranscription(t: ApiTranscription): IDataObject {
 	const metadata = metadataOutput(t.metadata);
 	if (metadata) s.metadata = metadata;
 	return s;
+}
+
+export function putKeyPoints(out: IDataObject, v: unknown): void {
+	if (!Array.isArray(v)) return;
+	const points = v.filter((x): x is string => typeof x === 'string' && x.trim() !== '');
+	if (points.length) out.keyPoints = points;
 }
 
 export function metadataOutput(m: ApiMetadata | null | undefined): IDataObject | undefined {
@@ -520,11 +527,10 @@ export async function waitForTranscription(
 	this: IExecuteFunctions,
 	id: string,
 	first: ApiTranscription,
-	timeoutS: number,
+	deadline: number,
 	pollS: number,
 	itemIndex: number,
 ): Promise<{ transcription: ApiTranscription; timedOut: boolean }> {
-	const deadline = Date.now() + timeoutS * 1000;
 	let t = first;
 	while (isRunning(t)) {
 		const left = deadline - Date.now();
@@ -533,6 +539,37 @@ export async function waitForTranscription(
 		t = await getTranscription.call(this, id, itemIndex);
 	}
 	return { transcription: t, timedOut: false };
+}
+
+export function durationOf(t: ApiTranscription): number | undefined {
+	const d = t.job?.source?.durationS ?? t.job?.progress?.totalS ?? t.durationS;
+	return typeof d === 'number' ? d : undefined;
+}
+
+export async function waitForSummary(
+	this: IExecuteFunctions,
+	id: string,
+	t: ApiTranscription,
+	deadline: number,
+	pollS: number,
+	itemIndex: number,
+): Promise<ApiSummary | undefined> {
+	if (isRunning(t) || (t.job && t.job.state !== 'done')) return undefined;
+	const length = durationOf(t);
+	if (length !== undefined && length < 60) return undefined;
+	for (;;) {
+		const s = ((await vocalStackGet.call(
+			this,
+			pathOf('/v1/transcriptions/', id, '/summary'),
+			undefined,
+			itemIndex,
+		)) ?? {}) as ApiSummary;
+		if (s.state === 'ready') return s;
+		if (s.state !== 'pending') return undefined;
+		const left = deadline - Date.now();
+		if (left <= 0) return undefined;
+		await sleep(Math.min(pollS * 1000, left));
+	}
 }
 
 export function mmss(s: number): string {
@@ -766,6 +803,7 @@ export async function summaryOf(
 	)) ?? {}) as ApiSummary;
 	if (s.state === 'ready') {
 		const v: IDataObject = { state: 'ready', title: s.title ?? t.name, summary: s.summary ?? '' };
+		putKeyPoints(v, s.keyPoints);
 		put(v, 'lang', s.lang);
 		return v;
 	}
@@ -795,8 +833,11 @@ export async function writeSummary(
 		await vocalStackRequest.call(this, 'POST', pathOf('/v1/transcriptions/', id, '/summarize'), { itemIndex })
 	).body ?? {}) as ApiSummary;
 	switch (made.state) {
-		case 'ready':
-			return { state: 'ready', title: made.title ?? t.name, summary: made.summary ?? '' };
+		case 'ready': {
+			const v: IDataObject = { state: 'ready', title: made.title ?? t.name, summary: made.summary ?? '' };
+			putKeyPoints(v, made.keyPoints);
+			return v;
+		}
 		case 'unavailable':
 			return { state: 'unavailable', message: SUMMARY_MISSING };
 		case 'not_requested':

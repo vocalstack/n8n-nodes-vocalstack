@@ -24,6 +24,8 @@ import {
 	metadataQuery,
 	multipartBody,
 	pathOf,
+	put,
+	putKeyPoints,
 	readHeader,
 	readMetadataInput,
 	readTranscript,
@@ -35,6 +37,7 @@ import {
 	UPLOAD_TIMEOUT_MS,
 	vocalStackGet,
 	vocalStackRequest,
+	waitForSummary,
 	waitForTranscription,
 	writeSummary,
 } from './GenericFunctions';
@@ -86,16 +89,19 @@ async function finishCreate(ctx: IExecuteFunctions, created: unknown, options: I
 		t.job = (await vocalStackGet.call(ctx, pathOf('/v1/transcriptions/', t.id, '/job'), undefined, i)) as ApiJob;
 	}
 	if (options.waitForCompletion === true) {
-		const waited = await waitForTranscription.call(
-			ctx,
-			t.id,
-			t,
-			Number(options.waitTimeout ?? 900),
-			WAIT_POLL_S,
-			i,
-		);
+		const deadline = Date.now() + Number(options.waitTimeout ?? 900) * 1000;
+		const waited = await waitForTranscription.call(ctx, t.id, t, deadline, WAIT_POLL_S, i);
 		t = waited.transcription;
-		return { ...simplifyTranscription(t), timedOut: waited.timedOut };
+		const out = simplifyTranscription(t);
+		if (!waited.timedOut && options.summary !== false) {
+			const s = await waitForSummary.call(ctx, t.id, t, deadline, WAIT_POLL_S, i);
+			if (s) {
+				put(out, 'title', s.title);
+				put(out, 'summary', s.summary);
+				putKeyPoints(out, s.keyPoints);
+			}
+		}
+		return { ...out, timedOut: waited.timedOut };
 	}
 	return simplifyTranscription(t);
 }
@@ -143,7 +149,8 @@ async function get(ctx: IExecuteFunctions, i: number): Promise<Json> {
 	let t = await getTranscription.call(ctx, id, i);
 	let timedOut: boolean | undefined;
 	if (options.waitForCompletion === true) {
-		const waited = await waitForTranscription.call(ctx, id, t, Number(options.waitTimeout ?? 900), WAIT_POLL_S, i);
+		const deadline = Date.now() + Number(options.waitTimeout ?? 900) * 1000;
+		const waited = await waitForTranscription.call(ctx, id, t, deadline, WAIT_POLL_S, i);
 		t = waited.transcription;
 		timedOut = waited.timedOut;
 	}

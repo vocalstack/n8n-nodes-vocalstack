@@ -98,6 +98,7 @@ test('create waits until the job is done', async () => {
 				gets++;
 				return { body: transcription('done') };
 			},
+			'GET /v1/transcriptions/t1/summary': { body: { state: 'not_requested' } },
 		},
 	});
 	const [[out]] = await run(ctx);
@@ -105,6 +106,119 @@ test('create waits until the job is done', async () => {
 	assert.equal(out.json.state, 'done');
 	assert.equal(out.json.timedOut, false);
 	assert.equal(out.json.finishedAt, '2026-11-20T10:02:00Z');
+});
+
+test('create waits through a pending summary and returns title, summary and key points', async () => {
+	let summaryGets = 0;
+	const { ctx, calls } = executeContext({
+		params: { operation: 'create', url: 'https://example.com/a.mp3', createOptions: { waitForCompletion: true, waitTimeout: 1 } },
+		routes: {
+			'POST /v1/transcriptions': { status: 201, body: transcription('done') },
+			'GET /v1/transcriptions/t1/summary': () => {
+				summaryGets++;
+				if (summaryGets === 1) return { body: { state: 'pending' } };
+				return { body: { state: 'ready', title: 'A chat', summary: 'Two people greet.', keyPoints: ['Ana says hello', ' '] } };
+			},
+		},
+	});
+	const [[out]] = await run(ctx);
+	assert.equal(summaryGets, 2);
+	assert.equal(calls.filter((c) => c.url.endsWith('/summary')).length, 2);
+	assert.equal(out.json.state, 'done');
+	assert.equal(out.json.timedOut, false);
+	assert.equal(out.json.title, 'A chat');
+	assert.equal(out.json.summary, 'Two people greet.');
+	assert.deepEqual(out.json.keyPoints, ['Ana says hello']);
+});
+
+test('create from file waits for the summary too; no key points is fine', async () => {
+	const { ctx } = executeContext({
+		params: { operation: 'createFromFile', binaryPropertyName: 'data', createOptions: { waitForCompletion: true, waitTimeout: 1 } },
+		binary: { data: { data: Buffer.from('RIFF').toString('base64'), fileName: 'a.wav', mimeType: 'audio/wav' } },
+		routes: {
+			'POST /v1/transcriptions': { status: 201, body: transcription('done') },
+			'GET /v1/transcriptions/t1/summary': { body: { state: 'ready', title: 'A chat', summary: 'Two people greet.' } },
+		},
+	});
+	const [[out]] = await run(ctx);
+	assert.equal(out.json.title, 'A chat');
+	assert.equal(out.json.summary, 'Two people greet.');
+	assert.equal('keyPoints' in out.json, false);
+});
+
+test('create does not wait for a summary when Summary or Wait for Completion is off', async () => {
+	for (const createOptions of [{ waitForCompletion: true, waitTimeout: 1, summary: false }, { summary: true }]) {
+		const { ctx, calls } = executeContext({
+			params: { operation: 'create', url: 'https://example.com/a.mp3', createOptions },
+			routes: { 'POST /v1/transcriptions': { status: 201, body: transcription('done') } },
+		});
+		const [[out]] = await run(ctx);
+		assert.equal(calls.length, 1);
+		assert.equal(out.json.state, 'done');
+		assert.equal('title' in out.json, false);
+	}
+});
+
+test('create does not wait for the summary of a recording under a minute', async () => {
+	const short = transcription('done');
+	short.job.source.durationS = 42;
+	const { ctx, calls } = executeContext({
+		params: { operation: 'create', url: 'https://example.com/a.mp3', createOptions: { waitForCompletion: true, waitTimeout: 1 } },
+		routes: { 'POST /v1/transcriptions': { status: 201, body: short } },
+	});
+	const [[out]] = await run(ctx);
+	assert.equal(calls.length, 1);
+	assert.equal(out.json.state, 'done');
+});
+
+test('create returns without an error when the summary is still pending at the timeout', async () => {
+	const started = Date.now();
+	const { ctx } = executeContext({
+		params: { operation: 'create', url: 'https://example.com/a.mp3', createOptions: { waitForCompletion: true, waitTimeout: 1 } },
+		routes: {
+			'POST /v1/transcriptions': { status: 201, body: transcription('done') },
+			'GET /v1/transcriptions/t1/summary': { body: { state: 'pending' } },
+		},
+	});
+	const [[out]] = await run(ctx);
+	assert.ok(Date.now() - started < 3000);
+	assert.equal(out.json.state, 'done');
+	assert.equal(out.json.timedOut, false);
+	assert.equal('summary' in out.json, false);
+});
+
+test('create returns the transcription when the summary is unavailable', async () => {
+	const { ctx } = executeContext({
+		params: { operation: 'create', url: 'https://example.com/a.mp3', createOptions: { waitForCompletion: true, waitTimeout: 1 } },
+		routes: {
+			'POST /v1/transcriptions': { status: 201, body: transcription('done') },
+			'GET /v1/transcriptions/t1/summary': { body: { state: 'unavailable' } },
+		},
+	});
+	const [[out]] = await run(ctx);
+	assert.equal(out.json.state, 'done');
+	assert.equal('summary' in out.json, false);
+});
+
+test('get summary and get pass key points through when the API returns them', async () => {
+	const { ctx } = executeContext({
+		params: [
+			{ operation: 'getSummary', transcriptionId: 't1' },
+			{ operation: 'get', transcriptionId: 't1', output: 'none' },
+		],
+		items: [{ json: {} }, { json: {} }],
+		routes: {
+			'GET /v1/transcriptions/t1': {
+				body: transcription('done', { title: 'A chat', summary: 'Two people greet.', keyPoints: ['Ana says hello'] }),
+			},
+			'GET /v1/transcriptions/t1/summary': {
+				body: { state: 'ready', title: 'A chat', summary: 'Two people greet.', keyPoints: ['Ana says hello', 'Hi Ana'] },
+			},
+		},
+	});
+	const [[summary, got]] = await run(ctx);
+	assert.deepEqual(summary.json.keyPoints, ['Ana says hello', 'Hi Ana']);
+	assert.deepEqual(got.json.keyPoints, ['Ana says hello']);
 });
 
 test('create from file uploads multipart with options and the file bytes', async () => {
@@ -193,12 +307,21 @@ test('get summary writes one when asked and none exists', async () => {
 		routes: {
 			'GET /v1/transcriptions/t1': { body: transcription('done', { durationS: 120 }) },
 			'GET /v1/transcriptions/t1/summary': { body: { state: 'not_requested' } },
-			'POST /v1/transcriptions/t1/summarize': { body: { state: 'ready', title: 'A chat', summary: 'Two people greet.' } },
+			'POST /v1/transcriptions/t1/summarize': {
+				body: { state: 'ready', title: 'A chat', summary: 'Two people greet.', keyPoints: ['Ana says hello'] },
+			},
 		},
 	});
 	const [[out]] = await run(ctx);
 	assert.equal(calls.length, 3);
-	assert.deepEqual(out.json, { id: 't1', name: 'Interview', state: 'ready', title: 'A chat', summary: 'Two people greet.' });
+	assert.deepEqual(out.json, {
+		id: 't1',
+		name: 'Interview',
+		state: 'ready',
+		title: 'A chat',
+		summary: 'Two people greet.',
+		keyPoints: ['Ana says hello'],
+	});
 });
 
 test('export returns the file as binary with its name and type', async () => {

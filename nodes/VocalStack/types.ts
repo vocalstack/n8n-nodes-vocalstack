@@ -34,6 +34,7 @@ export interface ApiTranscription {
 	speakerCount?: number | null;
 	title?: string | null;
 	summary?: string | null;
+	keyPoints?: string[] | null;
 	lifecycle?: string;
 	createdAt: string;
 	finalizedAt?: string | null;
@@ -88,6 +89,7 @@ export interface ApiSummary {
 	state?: string;
 	title?: string | null;
 	summary?: string | null;
+	keyPoints?: string[] | null;
 	lang?: string | null;
 }
 

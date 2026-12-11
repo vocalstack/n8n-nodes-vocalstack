@@ -153,7 +153,7 @@ export const transcriptionOperations: INodeProperties[] = [
 			{
 				name: 'Get Summary',
 				value: 'getSummary',
-				description: 'Get the AI title and summary of a transcription',
+				description: 'Get the AI title, summary and key points of a transcription',
 				action: 'Get the summary of a transcription',
 			},
 			{
@@ -215,14 +215,14 @@ const createOptions: INodeProperties[] = [
 		name: 'summary',
 		type: 'boolean',
 		default: true,
-		description: 'Whether to write an AI title and summary, and their translations, once the transcription is done (recordings of a minute or more); on unless turned off',
+		description: 'Whether to write an AI title, summary and key points, and their translations, once the transcription is done (recordings of a minute or more); on unless turned off',
 	},
 	{
 		displayName: 'Wait for Completion',
 		name: 'waitForCompletion',
 		type: 'boolean',
 		default: false,
-		description: 'Whether to wait until the transcription is done before the node continues',
+		description: 'Whether to wait until the transcription is done before the node continues; with Summary on, also until its title, summary and key points are written',
 	},
 	{
 		displayName: 'Wait Timeout (Seconds)',
