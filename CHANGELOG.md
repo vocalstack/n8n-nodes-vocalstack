@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.5
+
+- Transcription → Find Recordings: lists the recordings at a link, newest first, one item each with `url`, `kind` and `title`: a podcast's episodes (feed or page), a playlist or channel, or the recordings on a web page, with Return All or a Limit. A link to one recording returns that link with its title and length; a link with none fails with VocalStack's reason.
+
 ## 0.0.3
 
 - Changes asked for in n8n's verification review: Transcription Update's *Name* is now in an *Update Fields* collection, and Metadata Field Get Many's *Custom Fields Only* is in an *Options* collection. Workflows that set either need it set again.

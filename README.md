@@ -28,6 +28,7 @@ The **VocalStack** node has two resources, **Transcription** and **Metadata Fiel
 | --- | --- |
 | **Create** | Transcribes audio or video from a public link: a file URL, YouTube, Vimeo, SoundCloud, a podcast episode, an HLS or DASH stream and more. Options: name, spoken language (detected when empty), speaker labels (When Needed, On, Off), AI summary, tags, and *Wait for Completion* with a timeout. *Metadata* sets the transcription's metadata (see below). |
 | **Create From File** | Uploads a file from an input binary field (for example from *Read/Write Files from Disk*, *HTTP Request* or *Google Drive*) and transcribes it. Same options as Create, plus the file name to send. |
+| **Find Recordings** | Lists the recordings at a link, newest first, one item each (`url`, `kind` `file` or `live`, `title`): a podcast's episodes from its feed or page (RSS, Apple Podcasts…), a playlist or channel, or the recordings on a web page, with *Return All* or a *Limit*. A link to one recording returns that link with its title and length. Feed an item's `url` to **Create**. |
 | **Get** | Returns the transcription's state and its transcript as **Text** (`[mm:ss] Speaker: text` lines) or **Segments** (start, end, speaker, text and optionally word timings), or **Status Only**. *Translate To* reads the transcript in another language. *Wait for Completion* waits until it is done first. |
 | **Get Summary** | Returns the AI title and summary, optionally in another language. *Write If Missing* asks VocalStack to write one when the transcription was made without it. |
 | **Export** | Downloads the transcript as a file into a binary field: SRT, WebVTT, plain text, Markdown, JSON, PDF or XLSX. Options: language (translated export), speaker labels, timestamps, include summary. |
@@ -118,6 +119,7 @@ Built and linted with `@n8n/node-cli` 0.57 against `n8n-workflow` 2.x (`n8nNodes
 
 ## Version history
 
+- **0.0.5**: Transcription → Find Recordings lists a link's recordings, such as a podcast's episodes, newest first.
 - **0.0.3**: Update's Name moves into Update Fields and Metadata Field Get Many's Custom Fields Only into Options (n8n's review).
 - **0.0.2**: first release: Transcription Create, Create From File, Get, Get Summary, Export, Get Many, Search, Update, Delete, with metadata and tags; Metadata Field → Get Many; VocalStack Trigger (Transcription Finished); sign in with one-click Connect or an API key.
 - **0.0.1**: placeholder that created the npm package; install 0.0.2 or later.

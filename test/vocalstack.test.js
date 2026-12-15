@@ -370,6 +370,61 @@ test('get many follows cursors until the limit', async () => {
 	assert.equal(calls[1].qs.limit, 1);
 });
 
+const feed = 'https://feeds.example.test/show.xml';
+const episodes = (from, n) => Array.from({ length: n }, (_, k) => ({ url: `https://cdn.example.test/e${from + k}.mp3`, title: `Episode ${from + k}`, kind: 'file' }));
+
+test('find recordings lists a feed’s episodes newest first, one item each, up to the limit', async () => {
+	const { ctx, calls } = executeContext({
+		params: { operation: 'findRecordings', url: ` ${feed} `, returnAll: false, limit: 12 },
+		routes: {
+			'GET /v1/transcriptions/probe': (req) =>
+				req.qs.cursor === '10'
+					? { body: { kind: 'unknown', source: 'radio', ok: false, reason: 'unknown', media: episodes(10, 10), nextCursor: '20' } }
+					: { body: { kind: 'unknown', source: 'radio', ok: false, reason: 'unknown', problem: 'A list', media: [...episodes(0, 9), { url: 'https://cdn.example.test/e9.mp3', kind: 'file', title: null }], nextCursor: '10' } },
+		},
+	});
+	const [out] = await run(ctx);
+	assert.equal(calls.length, 2);
+	assert.deepEqual(calls[0].qs, { url: feed });
+	assert.deepEqual(calls[1].qs, { url: feed, cursor: '10' });
+	assert.equal(out.length, 12);
+	assert.deepEqual(out[0].json, { url: 'https://cdn.example.test/e0.mp3', kind: 'file', title: 'Episode 0' });
+	assert.deepEqual(out[9].json, { url: 'https://cdn.example.test/e9.mp3', kind: 'file' });
+	assert.equal(out[11].json.title, 'Episode 11');
+});
+
+test('find recordings with Return All follows every cursor and stops on a repeated one', async () => {
+	const { ctx, calls } = executeContext({
+		params: { operation: 'findRecordings', url: feed, returnAll: true },
+		routes: {
+			'GET /v1/transcriptions/probe': (req) =>
+				!req.qs.cursor
+					? { body: { kind: 'unknown', source: 'radio', ok: false, media: episodes(0, 10), nextCursor: '10' } }
+					: { body: { kind: 'unknown', source: 'radio', ok: false, media: episodes(10, 3), nextCursor: '10' } },
+		},
+	});
+	const [out] = await run(ctx);
+	assert.equal(calls.length, 2);
+	assert.equal(out.length, 13);
+});
+
+test('find recordings of a link to one recording returns that link', async () => {
+	const { ctx } = executeContext({
+		params: { operation: 'findRecordings', url: 'https://example.com/a.mp3', returnAll: false, limit: 50 },
+		routes: { 'GET /v1/transcriptions/probe': { body: { kind: 'file', source: 'radio', ok: true, title: 'A talk', durationS: 61.5 } } },
+	});
+	const [out] = await run(ctx);
+	assert.deepEqual(out.map((o) => o.json), [{ url: 'https://example.com/a.mp3', kind: 'file', title: 'A talk', durationS: 61.5 }]);
+});
+
+test('find recordings fails with the API’s sentence when a link has none', async () => {
+	const { ctx } = executeContext({
+		params: { operation: 'findRecordings', url: 'https://example.com/missing', returnAll: false, limit: 50 },
+		routes: { 'GET /v1/transcriptions/probe': { body: { kind: 'unknown', source: 'radio', ok: false, reason: 'not_found', problem: 'Nothing is at that address.' } } },
+	});
+	await assert.rejects(run(ctx), (e) => e.message === 'Nothing is at that address.' && e.description === 'Reason: not_found');
+});
+
 test('search returns one item per hit', async () => {
 	const { ctx, calls } = executeContext({
 		params: { operation: 'search', query: 'budget', limit: 5, searchOptions: { transcriptionId: 't1' } },

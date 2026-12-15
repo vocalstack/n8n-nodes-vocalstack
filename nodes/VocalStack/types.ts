@@ -180,3 +180,24 @@ export interface ApiMetadataField {
 export interface ApiMetadataFieldList {
 	fields?: ApiMetadataField[];
 }
+
+export interface ApiPageMedia {
+	url: string;
+	kind: string;
+	title?: string | null;
+}
+
+export interface ApiLinkProbe {
+	ok: boolean;
+	kind: string;
+	source?: string;
+	problem?: string | null;
+	reason?: string | null;
+	title?: string | null;
+	durationS?: number | null;
+	site?: string | null;
+	siteName?: string | null;
+	thumbnailUrl?: string | null;
+	media?: ApiPageMedia[];
+	nextCursor?: string | null;
+}

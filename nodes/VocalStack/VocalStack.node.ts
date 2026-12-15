@@ -47,7 +47,7 @@ import {
 	transcriptionFields,
 	transcriptionOperations,
 } from './TranscriptionDescription';
-import type { ApiJob, ApiPage, ApiSearchResults, ApiTranscription } from './types';
+import type { ApiJob, ApiLinkProbe, ApiPage, ApiSearchResults, ApiTranscription } from './types';
 
 type Json = IDataObject;
 
@@ -241,6 +241,48 @@ async function getAll(ctx: IExecuteFunctions, i: number): Promise<Json[]> {
 	return out;
 }
 
+function recordingOf(m: { url: string; kind: string; title?: string | null }): Json {
+	const out: Json = { url: m.url, kind: m.kind };
+	put(out, 'title', m.title);
+	return out;
+}
+
+async function findRecordings(ctx: IExecuteFunctions, i: number): Promise<Json[]> {
+	const url = (ctx.getNodeParameter('url', i) as string).trim();
+	if (!url) throw new NodeOperationError(ctx.getNode(), 'URL is required', { itemIndex: i });
+	if (url.length > 2048) throw new NodeOperationError(ctx.getNode(), 'The URL is longer than 2048 characters', { itemIndex: i });
+	const returnAll = ctx.getNodeParameter('returnAll', i) as boolean;
+	const limit = returnAll ? Infinity : (ctx.getNodeParameter('limit', i) as number);
+	const out: Json[] = [];
+	const seen = new Set<string>();
+	let cursor: string | undefined;
+	do {
+		const p = (await vocalStackGet.call(ctx, '/v1/transcriptions/probe', { url, cursor }, i)) as ApiLinkProbe;
+		const media = p.media ?? [];
+		if (!cursor && !media.length) {
+			if (!p.ok) {
+				throw new NodeOperationError(ctx.getNode(), p.problem || 'No recordings were found at the link', {
+					itemIndex: i,
+					description: p.reason ? `Reason: ${p.reason}` : undefined,
+				});
+			}
+			const one = recordingOf({ url, kind: p.kind, title: p.title });
+			put(one, 'durationS', p.durationS);
+			put(one, 'site', p.site);
+			put(one, 'siteName', p.siteName);
+			put(one, 'thumbnailUrl', p.thumbnailUrl);
+			return [one];
+		}
+		for (const m of media) {
+			out.push(recordingOf(m));
+			if (out.length >= limit) break;
+		}
+		if (cursor) seen.add(cursor);
+		cursor = p.nextCursor ?? undefined;
+	} while (cursor && !seen.has(cursor) && out.length < limit);
+	return out;
+}
+
 async function search(ctx: IExecuteFunctions, i: number): Promise<Json[]> {
 	const q = (ctx.getNodeParameter('query', i) as string).trim();
 	const n = [...q].length;
@@ -408,6 +450,9 @@ export class VocalStack implements INodeType {
 						break;
 					case 'createFromFile':
 						result = await createFromFile(this, i);
+						break;
+					case 'findRecordings':
+						result = await findRecordings(this, i);
 						break;
 					case 'get':
 						result = await get(this, i);

@@ -139,6 +139,12 @@ export const transcriptionOperations: INodeProperties[] = [
 				action: 'Export a transcription',
 			},
 			{
+				name: 'Find Recordings',
+				value: 'findRecordings',
+				description: 'List the recordings at a link, newest first: a podcast’s episodes, a playlist, a channel or a web page',
+				action: 'Find the recordings at a link',
+			},
+			{
 				name: 'Get',
 				value: 'get',
 				description: 'Get a transcription with its text or segments, optionally translated',
@@ -257,6 +263,34 @@ export const transcriptionFields: INodeProperties[] = [
 		displayOptions: show(['create']),
 		description:
 			'A public link to the audio or video: a file URL, YouTube, Vimeo, SoundCloud, a podcast episode, an HLS or DASH stream, and more',
+	},
+	{
+		displayName: 'URL',
+		name: 'url',
+		type: 'string',
+		required: true,
+		default: '',
+		placeholder: 'https://feeds.npr.org/510325/podcast.xml',
+		displayOptions: show(['findRecordings']),
+		description:
+			'A podcast feed or page (RSS, Apple Podcasts…), a playlist or channel, a web page with recordings on it, or the link to one recording',
+	},
+	{
+		displayName: 'Return All',
+		name: 'returnAll',
+		type: 'boolean',
+		default: false,
+		displayOptions: show(['findRecordings']),
+		description: 'Whether to return all results or only up to a given limit',
+	},
+	{
+		displayName: 'Limit',
+		name: 'limit',
+		type: 'number',
+		typeOptions: { minValue: 1 },
+		default: 50,
+		displayOptions: { show: { resource: ['transcription'], operation: ['findRecordings'], returnAll: [false] } },
+		description: 'Max number of results to return',
 	},
 	{
 		displayName: 'Input Binary Field',
